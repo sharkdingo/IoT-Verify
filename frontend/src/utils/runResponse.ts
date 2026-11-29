@@ -195,7 +195,7 @@ const validateSimulationCompleteness = (value: Record<string, any>, context: str
 
 const validateVerificationCompleteness = (
   value: Record<string, any>, context: string, modelComplete: boolean
-): void => {
+) => {
   const disabledRuleCount = requireInteger(value, 'disabledRuleCount', context)
   const skippedSpecCount = requireInteger(value, 'skippedSpecCount', context)
   validateGenerationIssues(value, context, disabledRuleCount, skippedSpecCount)
@@ -205,6 +205,7 @@ const validateVerificationCompleteness = (
   if (modelComplete !== expectedModelComplete) {
     throw new RunResponseContractError(context, 'modelComplete contradicts the conclusion or omissions')
   }
+  return { modelComplete, disabledRuleCount, skippedSpecCount }
 }
 
 const validateStateList = (states: unknown, context: string): TraceState[] => {
@@ -512,6 +513,19 @@ export const validateVerificationTraceList = (
   ))
 }
 
+export type VerificationCompleteness = Pick<Trace, 'modelComplete' | 'disabledRuleCount' | 'skippedSpecCount'>
+
+export const validateVerificationTraceCompleteness = <T extends Trace>(
+  traces: T[], source: VerificationCompleteness, context: string
+): T[] => {
+  const mismatched = traces.findIndex(trace => trace.modelComplete !== source.modelComplete
+    || trace.disabledRuleCount !== source.disabledRuleCount || trace.skippedSpecCount !== source.skippedSpecCount)
+  if (mismatched !== -1) {
+    throw new RunResponseContractError(context, `traces[${mismatched}] completeness or omissions contradict its owning verification`)
+  }
+  return traces
+}
+
 export const validateVerificationResult = (value: unknown): VerificationResult => {
   const context = 'Verification'
   const result = requireRecord(value, context)
@@ -525,13 +539,11 @@ export const validateVerificationResult = (value: unknown): VerificationResult =
     throw new RunResponseContractError(context, 'outcome is required')
   }
   const modelComplete = requireBoolean(result, 'modelComplete', context)
-  validateVerificationCompleteness(result, context, modelComplete)
-  const traces = requireArray(result, 'traces', context)
-  if (persistence.status === 'SAVED') {
-    traces.forEach(trace => validateVerificationTrace(trace, context, persistence.runId))
-  } else {
-    traces.forEach(trace => validateImmediateVerificationTrace(trace, context))
-  }
+  const source = validateVerificationCompleteness(result, context, modelComplete)
+  const traces = requireArray(result, 'traces', context).map(trace => persistence.status === 'SAVED'
+    ? validateVerificationTrace(trace, context, persistence.runId)
+    : validateImmediateVerificationTrace(trace, context))
+  validateVerificationTraceCompleteness(traces, source, context)
   const specResults = validateSpecResults(result, context)
   validateVerificationOutcomeAgainstResults(result.outcome, specResults, context)
   validateStringArray(result, 'checkLogs', context)

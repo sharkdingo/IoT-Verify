@@ -2660,6 +2660,16 @@ describe('FixResultDialog strategy workflow', () => {
     expect(wrapper.text()).not.toContain('fixTemplateSnapshotUnavailableLimitation')
   })
 
+  it('explains an incomplete source verification without inventing omissions', async () => {
+    const wrapper = await tryParameter({
+      ...incompleteSourceModelResult(), sourceDisabledRuleCount: 0, sourceGenerationIssues: []
+    })
+
+    expect(wrapper.text()).toContain('fixSourceVerificationIncompleteLimitation')
+    expect(wrapper.text()).not.toContain('fixSourceModelIncompleteLimitation')
+    expect(wrapper.find('[data-testid="fix-apply-current"]').exists()).toBe(false)
+  })
+
   it.each([
     ['no rule can influence the specification', noFaultRulesResult, 'fixNoControllableRuleTitle'],
     ['the initial state already violates safety', () => parameterOutcomeResult('SKIPPED_INITIAL_STATE_VIOLATION'), 'fixInitialStateViolationTitle'],

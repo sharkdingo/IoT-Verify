@@ -13,6 +13,7 @@ import cn.edu.nju.Iot_Verify.util.PersistedModelContextIntegrity;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 @Component
 public class SimulationTaskMapper {
@@ -105,8 +106,11 @@ public class SimulationTaskMapper {
     }
 
     private List<ModelGenerationIssueDto> readGenerationIssues(SimulationTaskView task) {
-        return JsonUtils.readPersisted("simulation task", task.getId(), "generationIssuesJson",
-                () -> JsonUtils.fromJsonList(task.getGenerationIssuesJson(), ModelGenerationIssueDto.class));
+        String json = task.getGenerationIssuesJson();
+        Supplier<List<ModelGenerationIssueDto>> decode = () -> JsonUtils.fromJsonList(json, ModelGenerationIssueDto.class);
+        return task.getStatus() == SimulationTaskPo.TaskStatus.COMPLETED
+                ? JsonUtils.readPersistedJsonRequired("simulation task", task.getId(), "generationIssuesJson", json, decode)
+                : JsonUtils.readPersisted("simulation task", task.getId(), "generationIssuesJson", decode);
     }
 
     private PersistedModelContextIntegrity.ValidatedContext modelContext(SimulationTaskView task) {

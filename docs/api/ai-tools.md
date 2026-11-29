@@ -991,10 +991,11 @@ the returned `modelSnapshot`; it is explicitly `null` when the result has no sna
 rather than being inferred from a separate Board read. Requested specs skipped before
 NuSMV emission are
 reported through `skippedSpecCount` and `generationIssues`. `violationCount` counts
-only explicit `VIOLATED` spec results; `traceCount` counts saved counterexample traces,
-which can be lower when a violated spec has no parsed counterexample. `INCONCLUSIVE` is distinct from
-`VIOLATED`; a parser/count/no-emission failure must never be described as a proven
-property violation. `formulaPreview` and `specificationLabel` explain the immutable
+only explicit `VIOLATED` spec results; `traceCount` counts confirmed saved counterexample
+references from the same run. Unconfirmed history provides no operational trace handles.
+An inconclusive run may retain confirmed traces for individually attributed violations.
+They are partial evidence, and `get_trace` identifies this when completeness is false
+with zero model omissions. `formulaPreview` and `specificationLabel` explain the immutable
 submitted property in user concepts; `checkedExpression` is technical evidence and
 should be shown only on request. The chat projection deliberately omits persistence
 `specId` and template ids because follow-up trace/fix operations use `traceId` instead.

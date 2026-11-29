@@ -9,6 +9,7 @@ import type { BoardModelFingerprints, ModelRunSnapshot } from '@/types/modelSema
 import { compareModelSnapshot } from '@/utils/modelComparison'
 import { hasValidFuzzingBudget, isFuzzingPreviewCurrent } from '@/utils/fuzzingConfig'
 import { errorDetails, technicalErrorLines } from '@/utils/userMessage'
+import { validateVerificationTraceCompleteness } from '@/utils/runResponse'
 import { openModalDepth, registerModalSurface } from '@/composables/useBodyScrollLock'
 import { useModalAccessibility } from '@/composables/useModalAccessibility'
 import { createPagedRequestCoordinator } from '@/utils/pagedRequestCoordinator'
@@ -502,7 +503,38 @@ describe('run navigation leaves playback', () => {
     expect(ports.closePlayback.mock.invocationCallOrder[0]).toBeLessThan(ports.loadDeepLinkTarget.mock.invocationCallOrder[0])
     expect(ports.clearRunDeepLink).not.toHaveBeenCalled()
     expect(ports.appliedDeepLinkTarget).toEqual(target)
-    expect(ports.loadDeepLinkTarget).toHaveBeenCalledWith(target, expect.any(Function), undefined)
+    expect(ports.loadDeepLinkTarget).toHaveBeenCalledWith(target, expect.any(Function), undefined, undefined)
+  })
+
+  it('keeps the owning result available for checking a trace reloaded during Replay', async () => {
+    const target = { kind: 'verification', runId: 19, traceId: 4 }
+    const owner = { historyPersistence: { status: 'SAVED', runId: target.runId },
+      modelComplete: false, disabledRuleCount: 0, skippedSpecCount: 0 }
+    const verificationResult = ref<typeof owner | null>(owner)
+    const mismatched = { id: target.traceId, verificationTaskId: target.runId, states: [{}],
+      modelComplete: true, disabledRuleCount: 0, skippedSpecCount: 0 }
+    const ports: Record<string, any> = {
+      appliedDeepLinkTarget: null, deepLinkTarget: ref(target), captureBoardRunOwner: () => () => true,
+      historyDetailRequests: createPagedRequestCoordinator(), isSameBoardRunTarget, verificationResult,
+      closePlayback: vi.fn(), closeResultSurfaces: () => { verificationResult.value = null },
+      pendingHistoryRunTarget: null, verificationRuns: ref([]),
+      boardApi: { getVerificationTrace: vi.fn().mockResolvedValue(mismatched) },
+      boardMutationAdmissionEpoch: 0, ensureHistoricalPlaybackUiAdmission: () => true,
+      revalidateHistoricalPlaybackAfterLoad: async () => true, isPersistedHistoryDataInvalid: () => false,
+      verificationTraceBelongsToRun: (trace: typeof mismatched, runId: number) => trace.verificationTaskId === runId,
+      validateVerificationTraceCompleteness, reportHistoryDetailFailure: vi.fn(), startPlayback: vi.fn()
+    }
+    for (const name of ['playHistoricalResult', 'selectAndPlayVerificationTrace', 'loadDeepLinkTarget']) {
+      ports[name] = bind(name, ports)
+    }
+
+    await bind('applyDeepLinkTarget', ports)(target)
+
+    expect(verificationResult.value).toBeNull()
+    expect(ports.boardApi.getVerificationTrace).toHaveBeenCalledExactlyOnceWith(target.traceId)
+    expect(ports.reportHistoryDetailFailure).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: expect.stringContaining('owning verification') }), 'app.failedToLoadTrace')
+    expect(ports.startPlayback).not.toHaveBeenCalled()
   })
 })
 

@@ -1232,6 +1232,7 @@ export default {
         fixSearchNeedsNewVerification: 'After adjusting the scene, verify again and try repair from the new result.',
         fixLimitations: 'Result Limitations',
         fixSourceModelIncompleteLimitation: 'The source model is incomplete ({rules} disabled rules and {specs} skipped specifications), or its completeness is unknown. No applicable repair can be generated.',
+        fixSourceVerificationIncompleteLimitation: 'The source verification did not reach a complete conclusion. No applicable repair can be generated.',
         fixTemplateSnapshotChangedLimitation: 'Current device templates differ from the frozen templates used for the counterexample. Options remain viewable but cannot be applied until the current board is verified again.',
         fixTemplateSnapshotUnavailableLimitation: 'The system cannot currently confirm whether device templates still match the run snapshot. Options remain viewable but cannot be applied until comparison succeeds.',
         fixTechnicalDiagnostics: 'Technical Diagnostics',

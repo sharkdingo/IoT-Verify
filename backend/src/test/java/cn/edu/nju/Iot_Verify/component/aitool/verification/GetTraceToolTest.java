@@ -84,6 +84,21 @@ class GetTraceToolTest {
     }
 
     @Test
+    void execute_withIncompleteVerificationAndNoOmissions_shouldDescribePartialEvidence() throws Exception {
+        UserContextHolder.setUserId(1L);
+        when(verificationService.getTrace(1L, 7L)).thenReturn(TraceDto.builder()
+                .id(7L).modelComplete(false).disabledRuleCount(0).skippedSpecCount(0)
+                .states(List.of(TraceStateDto.builder().stateIndex(0).build())).build());
+
+        JsonNode result = objectMapper.readTree(tool.execute("{\"traceId\":7}"));
+
+        assertEquals(false, result.path("modelComplete").asBoolean(true));
+        assertEquals("Counterexample trace loaded as partial evidence from an inconclusive verification.",
+                result.path("message").asText());
+        assertEquals(1, result.path("returnedStateCount").asInt());
+    }
+
+    @Test
     void execute_withValidTrace_shouldReturnTraceDetails() throws Exception {
         UserContextHolder.setUserId(1L);
         SpecificationDto violatedSpec = new SpecificationDto();

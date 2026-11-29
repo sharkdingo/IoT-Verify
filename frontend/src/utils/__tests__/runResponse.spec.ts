@@ -368,6 +368,26 @@ describe('verification and simulation response contracts', () => {
     })).toThrow(expect.objectContaining({ code: RUN_RESPONSE_INCOMPLETE_CODE }))
   })
 
+  it('keeps partial evidence whose completeness and omissions agree with the owning verification', () => {
+    const violation = unpersistedViolation()
+    const undecided = { ...violation.specResults[0], specId: 'spec_2', outcome: 'INCONCLUSIVE',
+      specificationSnapshot: { ...specificationSnapshot(), id: 'spec_2' } }
+    const trace = { ...violation.traces[0], modelComplete: false, modelSnapshot: modelSnapshot(2) }
+    const run = { ...violation, outcome: 'INCONCLUSIVE', modelComplete: false, modelSnapshot: modelSnapshot(2),
+      specResults: [...violation.specResults, undecided], traces: [trace] }
+    expect(validateVerificationResult(run).traces).toEqual([trace])
+
+    const contradictoryTraces = [
+      { ...trace, modelComplete: true },
+      { ...trace, disabledRuleCount: 1, generationIssues: [{ issueType: 'RULE_DISABLED', itemLabel: 'Hall rule',
+        reasonCode: 'RULE_UNRESOLVABLE_COMMAND_ACTION', reason: 'Saved reason' }] }
+    ]
+    for (const contradictory of contradictoryTraces) {
+      expect(() => validateVerificationResult({ ...run, traces: [contradictory] }))
+        .toThrow(/owning verification/)
+    }
+  })
+
   it('does not infer verification completeness from missing fields', () => {
     const result = validVerification() as Record<string, unknown>
     delete result.modelComplete

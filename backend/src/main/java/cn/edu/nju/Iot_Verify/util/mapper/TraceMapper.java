@@ -4,6 +4,7 @@ import cn.edu.nju.Iot_Verify.dto.trace.*;
 import cn.edu.nju.Iot_Verify.dto.rule.RuleDto;
 import cn.edu.nju.Iot_Verify.dto.spec.SpecificationDto;
 import cn.edu.nju.Iot_Verify.dto.model.ModelGenerationIssueDto;
+import cn.edu.nju.Iot_Verify.dto.verification.VerificationOutcome;
 import cn.edu.nju.Iot_Verify.dto.verification.VerificationRequestDto;
 import cn.edu.nju.Iot_Verify.po.TracePo;
 import cn.edu.nju.Iot_Verify.po.VerificationTaskPo;
@@ -69,7 +70,7 @@ public class TraceMapper {
         dto.setDisabledRuleCount(run.disabledRuleCount());
         dto.setSkippedSpecCount(run.skippedSpecCount());
         dto.setGenerationIssues(run.generationIssues());
-        dto.setModelComplete(run.disabledRuleCount() == 0 && run.skippedSpecCount() == 0);
+        dto.setModelComplete(run.outcome().isModelComplete(run.disabledRuleCount(), run.skippedSpecCount()));
         dto.setCreatedAt(tracePo.getCreatedAt());
 
         applyPersistedModelContext(dto, context);
@@ -220,6 +221,11 @@ public class TraceMapper {
     private RunContext readRunContext(VerificationTraceContextProjection run) {
         requireOmissionCount(run.getId(), "disabledRuleCount", run.getDisabledRuleCount());
         requireOmissionCount(run.getId(), "skippedSpecCount", run.getSkippedSpecCount());
+        VerificationOutcome outcome = run.getOutcome();
+        if (outcome == null) {
+            throw new PersistedDataIntegrityException("verification run", run.getId(), "outcome",
+                    "terminal task outcome is missing");
+        }
         String issuesJson = run.getGenerationIssuesJson();
         List<ModelGenerationIssueDto> issues = JsonUtils.readPersistedJsonRequired(
                 "verification run", run.getId(), "generationIssuesJson", issuesJson,
@@ -231,11 +237,12 @@ public class TraceMapper {
         ModelPlaybackSceneDto playbackScene = JsonUtils.readPersisted(
                 "verification run", run.getId(), "requestJson",
                 () -> ModelPlaybackSceneSnapshot.canonicalize(request.getPlaybackNodes(), request.getDevices(), rules));
-        return new RunContext(model, run.getDisabledRuleCount(), run.getSkippedSpecCount(), issues,
+        return new RunContext(model, outcome, run.getDisabledRuleCount(), run.getSkippedSpecCount(), issues,
                 request, rules, playbackScene);
     }
 
     private record RunContext(PersistedModelContextIntegrity.ValidatedContext model,
+                              VerificationOutcome outcome,
                               int disabledRuleCount, int skippedSpecCount,
                               List<ModelGenerationIssueDto> generationIssues,
                               VerificationRequestDto request, List<RuleDto> rules,

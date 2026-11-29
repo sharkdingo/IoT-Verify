@@ -8,7 +8,7 @@ Responses are wrapped in the standard `Result<T>` envelope (authoritative defini
 [overview.md](overview.md)). The `data` shapes below are what appears under that
 envelope's `data` field.
 
-Verified against code on 2026-10-31 for solver-output regression ownership. Source:
+Verified against code on 2026-11-30 for trace and repair completeness. Source:
 `controller/VerificationController.java`, `controller/SimulationController.java`,
 `service/InteractiveFixExecutionService.java`, and the DTOs under
 `dto/verification/`, `dto/simulation/`, `dto/device/`,
@@ -308,8 +308,10 @@ that caller catches them.
 
 An `INCONCLUSIVE` run can still have a nonzero `counterexampleCount`: a parsed property
 violation and its trace may be retained before another emitted property is missing or
-unreliable. The overall conclusion remains `INCONCLUSIVE`; clients may expose that trace
-for replay or repair only with a clear partial-evidence qualifier.
+unreliable. The overall conclusion remains `INCONCLUSIVE`. Clients may expose the trace as
+partial evidence for replay and fault localization. When a client combines a run or completed
+task with its traces, each trace must agree with its owner on `modelComplete` and the omission
+counts.
 
 `VerificationRunSummaryDto` fields:
 
@@ -834,7 +836,7 @@ recorded as skipped generation warnings rather than being silently accepted.
 | `checkedExpression` | `String` | Exact generated CTL/LTL expression checked by NuSMV; distinct from `violatedSpec.formula`, which is only a preview/cache |
 | `states` | `TraceStateDto[]` | Ordered counterexample states |
 | `playbackScene` | `ModelPlaybackSceneDto` | Canonical frozen `{ nodes, rules }` used only to render this trace. Clients replay it independently of the live Board and must not resolve its nodes or rules through current template or rule data. |
-| `modelComplete` | `Boolean` | Whether the verification that produced this trace used the complete generated model |
+| `modelComplete` | `Boolean` | Completeness of the source verification. It inherits the run's conclusion and model omissions, including when the trace is reloaded from history |
 | `disabledRuleCount` / `skippedSpecCount` | `Integer` | Generation omissions inherited from the source verification |
 | `generationIssues` | `ModelGenerationIssueDto[]` | Item-level names and reasons for those inherited omissions |
 | `isAttack` | `Boolean` | Attack mode projected from the owning completed verification run |
@@ -1092,6 +1094,10 @@ failure rather than normalized into an apparently valid polling response.
 - `POST /api/simulate/tasks/{id}/cancel` → `TaskCancellationResultDto` (same
   evaluated-attempt semantics documented above)
 - `DELETE /api/simulate/tasks/{id}` → dismiss a failed/cancelled task with no result
+
+Completed tasks and saved trajectories require a stored generation issue array. An explicit empty
+array is valid. Missing diagnostics invalidate the stored result. Trace history marks the affected
+item unavailable, and task or trace detail reports a data-integrity error.
 
 Persisted simulation `requestJson` is the validated execution snapshot used for the
 NuSMV run, not a later serialization of the caller's mutable request object. Exact
@@ -1460,12 +1466,10 @@ Its confirmation storage and security boundary are described in
   the internal device reference for condition additions, and remove-rule positions). Expired and
   mismatched signed proposals use the same [stale-suggestion rejection](overview.md#error-and-status-codes).
   Search the selected strategy again to obtain a fresh proposal, then review it before applying.
-- **Complete-source-model guard.** A trace produced while any rule/specification was
-  omitted cannot be used for automatic fix generation or apply. Suggestion generation
-  returns explicit skipped strategy attempts; apply rejects with `400` and requires the
-  user to resolve generation warnings and verify again. A saved trace with missing
-  `modelComplete` metadata also fails closed: zero omission counts alone are not evidence
-  that the source model was complete. Apply checks this before template reads or persistence.
+- **Complete-source-model guard.** Automatic fix generation and apply require the source
+  trace to have explicit `modelComplete=true`. An inconclusive verification cannot supply
+  complete repair evidence, even with zero omissions. Suggestion generation returns explicit
+  skipped strategy attempts. Apply rejects with `400` before template reads or persistence.
 - **Three drift guards, and what each returns.** Apply refuses a suggestion whose trace no longer
   describes the current board. It compares rules (index + order-preserving fingerprint), the frozen
   template manifests, and a canonical semantic fingerprint of specs, device instance state and the

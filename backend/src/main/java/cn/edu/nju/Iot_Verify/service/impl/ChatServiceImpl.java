@@ -2164,6 +2164,8 @@ public class ChatServiceImpl implements ChatService, ChatExecutionControl {
           unreachable is the property succeeding, which is exactly what it was written to demand.
           SATISFIED with modelComplete=false means only emitted properties passed; VIOLATED proves at least one
           checked property failed but does not restore omitted scope; INCONCLUSIVE is never a safety conclusion.
+          An inconclusive run can retain counterexamples for reliably attributed violations. Use them as partial
+          evidence for those properties and do not treat them as complete repair evidence.
           Always disclose disabledRuleCount, skippedSpecCount, and generationIssues when present.
         - Simulation is one possible formal-model trajectory, not a prediction of the physical home. If
           modelComplete=false, say which modeled rules were omitted before interpreting the trajectory.

@@ -11,6 +11,9 @@ import cn.edu.nju.Iot_Verify.po.SimulationTaskPo;
 import cn.edu.nju.Iot_Verify.repository.projection.SimulationTaskSummaryProjection;
 import cn.edu.nju.Iot_Verify.util.JsonUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.data.projection.SpelAwareProxyProjectionFactory;
 
 import java.time.LocalDateTime;
@@ -110,6 +113,19 @@ class SimulationTaskMapperTest {
                 PersistedDataIntegrityException.class, () -> mapper.toDto(po));
 
         assertEquals("modelSemanticsJson", error.getField());
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = "null")
+    void completedTaskWithMissingGenerationDiagnosticsCannotAppearComplete(String json) {
+        SimulationTaskPo po = validTask(8L);
+        po.setGenerationIssuesJson(json);
+
+        assertEquals("generationIssuesJson", assertThrows(PersistedDataIntegrityException.class,
+                () -> mapper.toDto(po)).getField());
+        assertEquals("generationIssuesJson", assertThrows(PersistedDataIntegrityException.class,
+                () -> mapper.toSummaryDto(taskSummary(po))).getField());
     }
 
     @Test

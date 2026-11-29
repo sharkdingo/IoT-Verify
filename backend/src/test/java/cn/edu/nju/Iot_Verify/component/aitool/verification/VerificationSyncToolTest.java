@@ -93,6 +93,7 @@ class VerificationSyncToolTest {
 
         TraceDto trace = TraceDto.builder()
                 .id(7L)
+                .verificationTaskId(10L)
                 .violatedSpecId("internal-spec-id")
                 .violatedSpec(spec)
                 .states(List.of())
@@ -112,8 +113,7 @@ class VerificationSyncToolTest {
                         .build()))
                 .traces(List.of(trace))
                 .checkLogs(List.of("violated without trace"))
-                .historyPersistence(RunPersistenceDto.outcomeUnknown(
-                        "RUN_HISTORY_SAVE_OUTCOME_UNKNOWN"))
+                .historyPersistence(RunPersistenceDto.saved(10L))
                 .modelSnapshot(ModelRunSnapshotDto.captured(
                         LocalDateTime.of(2026, 7, 12, 10, 0), 1, 0, 3, 0, 1))
                 .build();
@@ -146,10 +146,47 @@ class VerificationSyncToolTest {
         assertEquals("AG(kitchen_light.off)",
                 json.path("traces").get(0).path("formulaPreview").asText());
         assertTrue(json.path("traces").get(0).path("violatedSpecId").isMissingNode());
-        assertEquals("OUTCOME_UNKNOWN", json.path("historyPersistence").path("status").asText());
-        assertTrue(json.path("message").asText().contains("could not be confirmed"));
+        assertEquals("SAVED", json.path("historyPersistence").path("status").asText());
+        assertTrue(json.path("message").asText().contains("added to run history"));
         assertEquals(1, json.path("checkLogCount").asInt());
         assertTrue(json.path("checkLogs").isMissingNode());
+    }
+
+    @Test
+    void verifyModel_keepsConfirmedCounterexamplesFromInconclusiveRunsWithoutSuggestingAConclusion() throws Exception {
+        TraceDto trace = TraceDto.builder().id(7L).verificationTaskId(10L).states(List.of()).build();
+        TraceDto differentRun = TraceDto.builder().id(8L).verificationTaskId(11L).states(List.of()).build();
+        when(verificationService.verify(anyLong(), any()))
+                .thenReturn(VerificationResultDto.builder()
+                        .outcome(VerificationOutcome.INCONCLUSIVE)
+                        .traces(List.of(trace, differentRun))
+                        .historyPersistence(RunPersistenceDto.saved(10L))
+                        .build());
+
+        JsonNode result = objectMapper.readTree(new VerifyModelTool(verificationService, objectMapper).execute("{}"));
+
+        assertEquals("INCONCLUSIVE", result.path("outcome").asText());
+        assertEquals(1, result.path("traceCount").asInt());
+        assertEquals(7L, result.path("traces").get(0).path("traceId").asLong());
+        assertTrue(result.path("message").asText().contains("partial evidence"));
+    }
+
+    @Test
+    void verifyModel_keepsConclusionButDoesNotExposeAnUnconfirmedTraceReference() throws Exception {
+        TraceDto trace = TraceDto.builder().id(7L).verificationTaskId(10L).build();
+        when(verificationService.verify(anyLong(), any()))
+                .thenReturn(VerificationResultDto.builder()
+                        .outcome(VerificationOutcome.VIOLATED)
+                        .traces(List.of(trace))
+                        .historyPersistence(RunPersistenceDto.outcomeUnknown("RUN_HISTORY_SAVE_OUTCOME_UNKNOWN"))
+                        .build());
+
+        JsonNode result = objectMapper.readTree(new VerifyModelTool(verificationService, objectMapper).execute("{}"));
+
+        assertEquals("VIOLATED", result.path("outcome").asText());
+        assertEquals(0, result.path("traceCount").asInt());
+        assertTrue(result.path("traces").isEmpty());
+        assertTrue(result.path("message").asText().contains("could not be confirmed"));
     }
 
     @Test

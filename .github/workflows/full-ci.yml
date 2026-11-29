@@ -15,11 +15,6 @@ on:
   workflow_dispatch:
   # Pushes and PRs have one owner; do not add a standalone push trigger here.
   workflow_call:
-    inputs:
-      reason:
-        description: Why full validation was requested
-        type: string
-        required: false
 
 permissions:
   contents: read

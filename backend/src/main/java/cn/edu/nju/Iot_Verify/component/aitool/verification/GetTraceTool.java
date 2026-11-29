@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 @Slf4j
@@ -88,9 +89,12 @@ public class GetTraceTool extends AbstractAiTool {
             body.put("modelSnapshot", trace.getModelSnapshot());
             body.put("modelSemanticsCurrent", ModelSemanticsVersion.isCurrent(trace.getModelSnapshot()));
             body.put("createdAt", trace.getCreatedAt());
-            String message = Boolean.FALSE.equals(trace.getModelComplete())
-                    ? "Counterexample trace loaded, but its source verification used an incomplete generated model."
-                    : "Counterexample trace loaded from its saved model snapshot.";
+            String message = "Counterexample trace loaded from its saved model snapshot.";
+            if (Boolean.FALSE.equals(trace.getModelComplete())) {
+                message = Objects.equals(trace.getDisabledRuleCount(), 0) && Objects.equals(trace.getSkippedSpecCount(), 0)
+                        ? "Counterexample trace loaded as partial evidence from an inconclusive verification."
+                        : "Counterexample trace loaded, but its source verification used an incomplete generated model.";
+            }
             body.put("message", message);
             return readOnlySuccessJson(body);
         } catch (ArgValidationException e) {

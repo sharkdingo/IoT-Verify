@@ -523,13 +523,15 @@ class FixServiceImplTest {
      * user's explicit constraint silently — which is the failure this field exists to surface.
      */
     @Test
-    void incompleteSourceModel_reportsEveryPreferredRangeAsUnused() {
+    void inconclusiveSourceWithoutOmissionsExplainsTheRefusalAndKeepsPreferredRangesUnused() {
         TracePo po = stubDeviceOnlyTrace();
 
         TraceDto traceDto = new TraceDto();
         traceDto.setViolatedSpecId("s0");
         traceDto.setStates(List.of());
         traceDto.setModelComplete(false);
+        traceDto.setDisabledRuleCount(0);
+        traceDto.setSkippedSpecCount(0);
         stubPersistedTraceContext(po, traceDto);
         when(ruleFixer.localizeFaults(anyList(), anyList(), any(), any(), anyMap())).thenReturn(List.of());
 
@@ -541,8 +543,16 @@ class FixServiceImplTest {
         FixResultDto result = fixService.fix(1L, 1L, null, pinned);
 
         assertFalse(result.isFixable());
+        assertTrue(result.getWarnings().get(0).contains("source verification was inconclusive"));
         assertEquals(1, result.getUnusedPreferredRangeSelections().size());
         assertEquals(targetId, result.getUnusedPreferredRangeSelections().get(0).getTargetId());
+
+        BadRequestException applyFailure = assertThrows(BadRequestException.class,
+                () -> fixService.applyFix(
+                        1L, 1L, "parameter", verifiedParameterSuggestion("40"), "signed-token", null));
+        assertTrue(applyFailure.getMessage().contains("source verification was inconclusive"),
+                applyFailure::getMessage);
+        verify(boardStorageService, never()).updateRulesAgainstSnapshot(anyLong(), any());
     }
 
     @Test

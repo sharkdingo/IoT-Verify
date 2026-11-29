@@ -672,29 +672,28 @@ public class FixServiceImpl implements FixService {
     }
 
     private String incompleteSourceModelWarning(TraceDto trace) {
+        return "Automatic fix was not attempted because " + incompleteSourceModelReason(trace);
+    }
+
+    private String incompleteSourceModelReason(TraceDto trace) {
         if (trace == null || trace.getModelComplete() == null) {
-            return "Automatic fix was not attempted because the source verification does not contain explicit "
-                    + "model-completeness metadata. Verify the current board again before requesting a fix.";
+            return "the source verification does not contain explicit model-completeness metadata. "
+                    + "Verify the current board again first.";
         }
-        return "Automatic fix was not attempted because the source verification used an incomplete generated "
-                + "model (" + sourceDisabledRuleCount(trace) + " rule(s) disabled, "
-                + sourceSkippedSpecCount(trace) + " specification(s) skipped). Resolve the itemized generation "
-                + "issues and verify again first.";
+        int disabledRules = sourceDisabledRuleCount(trace);
+        int skippedSpecs = sourceSkippedSpecCount(trace);
+        if (disabledRules == 0 && skippedSpecs == 0) {
+            return "the source verification was inconclusive. Verify the current board again first.";
+        }
+        return "the source verification used an incomplete generated model (" + disabledRules + " rule(s) disabled, "
+                + skippedSpecs + " specification(s) skipped). Resolve the itemized generation issues and verify again first.";
     }
 
     private void assertCompleteSourceForApply(TraceDto trace) {
         if (sourceModelComplete(trace)) {
             return;
         }
-        if (trace == null || trace.getModelComplete() == null) {
-            throw new BadRequestException("Cannot apply an automatic fix because the source verification does not "
-                    + "contain explicit model-completeness metadata. Verify the current board again first.");
-        }
-        throw new BadRequestException("Cannot apply an automatic fix from this trace because its source verification "
-                + "used an incomplete generated model ("
-                + sourceDisabledRuleCount(trace) + " rule(s) disabled, "
-                + sourceSkippedSpecCount(trace) + " specification(s) skipped). Resolve the itemized generation "
-                + "issues and verify the current board again first.");
+        throw new BadRequestException("Cannot apply an automatic fix because " + incompleteSourceModelReason(trace));
     }
 
     private void addResultWarning(FixResultDto result, String warning) {

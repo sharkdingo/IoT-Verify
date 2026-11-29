@@ -141,21 +141,27 @@ class VerificationTraceAuthorityIntegrationTest {
         }
     }
 
+    @Test
+    void inconclusiveRunKeepsSavedWitnessIncompleteOnReplayAndRepairReads() {
+        VerificationTaskPo task = lampReplayTask();
+        TraceDto witness = trace("s1");
+        witness.setViolatedSpecJson("{\"id\":\"s1\",\"name\":\"Desk lamp must be on\",\"templateId\":\"1\"}");
+        assertTrue(complete(task, List.of(witness), VerificationOutcome.INCONCLUSIVE, 0, 0));
+        assertEquals(1, jdbc.update("UPDATE trace SET violated_spec_json = ? FORMAT JSON, "
+                        + "states_json = ? FORMAT JSON WHERE id = ?",
+                witness.getViolatedSpecJson(), JsonUtils.toJson(witness.getStates()), witness.getId()));
+
+        assertFalse(service.getTrace(user.getId(), witness.getId()).getModelComplete());
+        TracePo stored = traces.findByIdAndUserId(witness.getId(), user.getId()).orElseThrow();
+        var repairContext = tasks.findRepairTraceContextByIdAndUserIdAndStatus(
+                task.getId(), user.getId(), VerificationTaskPo.TaskStatus.COMPLETED).orElseThrow();
+        assertFalse(new TraceMapper().readContext(stored, repairContext).trace().getModelComplete());
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {0, 3, 5, ModelSemanticsVersion.CURRENT - 1})
     void historicalCompletedTraceStillReplaysButCannotAuthorizeRepair(int archivedVersion) {
-        VerificationTaskPo task = task(VerificationTaskPo.TaskStatus.RUNNING, """
-                {
-                  "devices":[{"varName":"lamp_1","deviceLabel":"Desk lamp","templateName":"Light","state":"off"}],
-                  "playbackNodes":[{"id":"lamp_1","label":"Desk lamp","templateName":"Light","state":"off",
-                    "position":{"x":25,"y":30},"width":160,"height":120}],
-                  "rules":[],
-                  "attackScenario":{"mode":"NONE"}
-                }
-                """, """
-                {"schemaVersion":1,"manifests":{"Light":{"Name":"Light"}},
-                 "modelTokenSourcesByDeviceId":{"lamp_1":"CUSTOM"}}
-                """);
+        VerificationTaskPo task = lampReplayTask();
         TraceDto recorded = trace("s1");
         recorded.setViolatedSpecJson("{\"id\":\"s1\",\"name\":\"Desk lamp must be on\",\"templateId\":\"1\"}");
         TraceDeviceDto lamp = new TraceDeviceDto();
@@ -307,6 +313,21 @@ class VerificationTraceAuthorityIntegrationTest {
                 "{\"schemaVersion\":1,\"manifests\":{},\"modelTokenSourcesByDeviceId\":{}}");
     }
 
+    private VerificationTaskPo lampReplayTask() {
+        return task(VerificationTaskPo.TaskStatus.RUNNING, """
+                {
+                  "devices":[{"varName":"lamp_1","deviceLabel":"Desk lamp","templateName":"Light","state":"off"}],
+                  "playbackNodes":[{"id":"lamp_1","label":"Desk lamp","templateName":"Light","state":"off",
+                    "position":{"x":25,"y":30},"width":160,"height":120}],
+                  "rules":[],
+                  "attackScenario":{"mode":"NONE"}
+                }
+                """, """
+                {"schemaVersion":1,"manifests":{"Light":{"Name":"Light"}},
+                 "modelTokenSourcesByDeviceId":{"lamp_1":"CUSTOM"}}
+                """);
+    }
+
     private VerificationTaskPo task(VerificationTaskPo.TaskStatus status, String frozenRequest, String frozenTemplates) {
         LocalDateTime now = tasks.currentDatabaseTime();
         VerificationTaskPo task = tasks.saveAndFlush(VerificationTaskPo.builder().userId(user.getId()).status(status)
@@ -338,8 +359,13 @@ class VerificationTraceAuthorityIntegrationTest {
     }
 
     private boolean complete(VerificationTaskPo task, List<TraceDto> evidence, int disabledRules, int skippedSpecs) {
+        return complete(task, evidence, VerificationOutcome.VIOLATED, disabledRules, skippedSpecs);
+    }
+
+    private boolean complete(VerificationTaskPo task, List<TraceDto> evidence, VerificationOutcome outcome,
+                             int disabledRules, int skippedSpecs) {
         return Boolean.TRUE.equals(ReflectionTestUtils.invokeMethod(service, "completeTaskAndSaveTraces",
-                task, evidence, user.getId(), task.getId(), VerificationOutcome.VIOLATED,
+                task, evidence, user.getId(), task.getId(), outcome,
                 evidence.size(), List.of(), new ArrayList<>(List.of("done")), "", List.of(),
                 disabledRules, skippedSpecs, "MODULE main"));
     }

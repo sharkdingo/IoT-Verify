@@ -13,6 +13,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -59,6 +62,7 @@ class SimulationTraceMapperTest {
                         + stateJson(3) + "," + stateJson(4) + "]")
                 .stateCount(4)
                 .logsJson("[\"log1\",\"log2\"]")
+                .generationIssuesJson("[]")
                 .nusmvOutput("raw output")
                 .requestJson(VALID_REQUEST_JSON)
                 .templateSnapshotsJson("{\"light\":{\"Name\":\"Light\"}}")
@@ -104,6 +108,7 @@ class SimulationTraceMapperTest {
         assertEquals(42L, dto.getUserId());
         assertEquals(10, dto.getRequestedSteps());
         assertEquals(3, dto.getSteps());
+        assertTrue(dto.isModelComplete());
         assertNotNull(dto.getStates());
         assertEquals(4, dto.getStates().size());
         assertEquals(List.of("log1", "log2"), dto.getLogs());
@@ -142,6 +147,20 @@ class SimulationTraceMapperTest {
         PersistedDataIntegrityException error = assertThrows(
                 PersistedDataIntegrityException.class, () -> mapper.toDto(po));
         assertEquals("statesJson", error.getField());
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = "null")
+    void savedTraceWithMissingGenerationDiagnosticsCannotAppearComplete(String json) {
+        SimulationTracePo po = samplePo();
+        po.setGenerationIssuesJson(json);
+        SimulationTraceSummaryProjection projection = validProjection(po.getId());
+        when(projection.getGenerationIssuesJson()).thenReturn(json);
+
+        assertEquals("generationIssuesJson", assertThrows(PersistedDataIntegrityException.class,
+                () -> mapper.toDto(po)).getField());
+        assertFalse(mapper.toSummaryProjectionDtoList(List.of(projection)).get(0).getDataAvailable());
     }
 
     @Test

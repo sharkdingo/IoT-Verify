@@ -1232,6 +1232,7 @@ export default {
         fixSearchNeedsNewVerification: '调整场景后，请重新验证，再从新的结果尝试修复。',
         fixLimitations: '结果限制',
         fixSourceModelIncompleteLimitation: '原模型不完整（{rules} 条规则被禁用，{specs} 条规约被跳过），或缺少完整性信息，不能生成可应用修复。',
+        fixSourceVerificationIncompleteLimitation: '原验证未得出完整结论，无法生成可应用的修复。',
         fixTemplateSnapshotChangedLimitation: '当前设备模板与产生反例时的冻结模板不同。方案仍可查看，但在重新验证当前画布前不能应用。',
         fixTemplateSnapshotUnavailableLimitation: '系统暂时无法确认当前设备模板是否仍与运行快照一致。方案仍可查看，但完成比较前不能应用。',
         fixTechnicalDiagnostics: '技术诊断',

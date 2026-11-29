@@ -671,7 +671,9 @@ import {
   RUN_RESPONSE_INCOMPLETE_CODE,
   activeTaskProgressStage,
   hasPersistedVerificationTrace,
-  validateCompletedVerificationTask
+  validateCompletedVerificationTask,
+  validateVerificationTraceCompleteness,
+  type VerificationCompleteness
 } from '@/utils/runResponse'
 import {
   PRIVACY_OPTIONS,
@@ -1784,7 +1786,7 @@ const buildVerificationResultFromTask = (task: VerificationTask, traces: Trace[]
   const completedTask = validateCompletedVerificationTask(task)
   return {
     outcome: completedTask.outcome,
-    traces,
+    traces: validateVerificationTraceCompleteness(traces, completedTask, 'Verification task evidence'),
     specResults: completedTask.specResults,
     checkLogs: completedTask.checkLogs,
     disabledRuleCount: completedTask.disabledRuleCount,
@@ -1806,7 +1808,7 @@ const buildVerificationResultFromTask = (task: VerificationTask, traces: Trace[]
 
 const buildVerificationResultFromRun = (run: VerificationRun, traces: Trace[] = []): VerificationResult => ({
   outcome: run.outcome,
-  traces,
+  traces: validateVerificationTraceCompleteness(traces, run, 'Verification run evidence'),
   specResults: run.specResults,
   checkLogs: run.checkLogs,
   disabledRuleCount: run.disabledRuleCount,
@@ -9856,7 +9858,7 @@ const playHistoricalResult = async <T,>({
 }
 
 const selectAndPlayVerificationTrace = (
-  traceId: number, expectedRunId: number, isCurrent: () => boolean
+  traceId: number, expectedRunId: number, isCurrent: () => boolean, knownSource?: VerificationCompleteness
 ) => playHistoricalResult({
   isCurrent,
   load: () => boardApi.getVerificationTrace(traceId),
@@ -9865,6 +9867,9 @@ const selectAndPlayVerificationTrace = (
       reportUnusableDeepLink()
       return
     }
+    const summary = knownSource ? undefined : verificationRuns.value.find(run => run.id === expectedRunId)
+    const source = knownSource ?? (summary?.dataAvailable ? summary : undefined)
+    if (source) validateVerificationTraceCompleteness([trace], source, 'Verification trace replay')
     if (!trace?.states?.length) {
       notifyBlocked(t('app.traceHasNoStates'))
       return
@@ -11597,11 +11602,13 @@ const pollAsyncVerification = (taskId: number, submissionSceneChanges = semantic
     cancelledMessage: task => task.errorMessage || t('app.verificationCancelled'),
     timeoutError: () => Object.assign(new Error('Verification task status polling timed out'), { code: 'TASK_POLL_TIMEOUT' }),
     complete: async (task, expectedEpoch) => {
-      let traces: Trace[]
+      let result: VerificationResult
       try {
-        traces = task.outcome === 'SATISFIED'
+        const traces = task.outcome === 'SATISFIED'
           ? []
           : await loadCompletedTaskResult(() => boardApi.getTaskTraces(taskId), expectedEpoch)
+        throwIfPollingAborted(expectedEpoch)
+        result = buildVerificationResultFromTask(task, traces)
       } catch (error) {
         if (isPollingAbortedError(error)) throw error
         upsertVerificationTaskSummary({ ...task, progress: 100 })
@@ -11609,8 +11616,6 @@ const pollAsyncVerification = (taskId: number, submissionSceneChanges = semantic
         throwIfPollingAborted(expectedEpoch)
         throw completedTaskResultError('verification', error)
       }
-      throwIfPollingAborted(expectedEpoch)
-      const result = buildVerificationResultFromTask(task, traces)
       upsertVerificationTaskSummary({ ...task, progress: 100 })
       deliverVerificationRunResult(result, submissionSceneChanges)
       await loadVerificationRuns()
@@ -11830,6 +11835,10 @@ const isResultSurfaceVisible = computed(() =>
 )
 
 const applyDeepLinkTarget = async (target: BoardRunTarget | null, checkedRun?: VerificationRun) => {
+  // Retain the matching run's evidence contract when Replay closes its result dialog.
+  const source = target?.kind === 'verification' && target.traceId !== undefined ? verificationResult.value : null
+  const knownTraceSource = source?.historyPersistence.status === 'SAVED'
+    && source.historyPersistence.runId === target?.runId ? source : undefined
   if (pendingHistoryRunTarget !== target) pendingHistoryRunTarget = null
   appliedDeepLinkTarget = target
   closePlayback()
@@ -11843,7 +11852,7 @@ const applyDeepLinkTarget = async (target: BoardRunTarget | null, checkedRun?: V
   const isCurrent = () => ownsBoard() && historyDetailRequests.isCurrent(request)
     && appliedDeepLinkTarget === target && isSameBoardRunTarget(deepLinkTarget.value, target)
   try {
-    await loadDeepLinkTarget(target, isCurrent, checkedRun)
+    await loadDeepLinkTarget(target, isCurrent, checkedRun, knownTraceSource)
   } finally {
     historyDetailRequests.finish(request)
     // A recheck can replace the detail request within the same History selection.
@@ -11854,10 +11863,11 @@ const applyDeepLinkTarget = async (target: BoardRunTarget | null, checkedRun?: V
 const loadDeepLinkTarget = async (
   target: BoardRunTarget,
   isCurrent: () => boolean,
-  checkedRun?: VerificationRun
+  checkedRun?: VerificationRun,
+  knownTraceSource?: VerificationCompleteness
 ) => {
   if (target.kind === 'verification') {
-    if (target.traceId !== undefined) await selectAndPlayVerificationTrace(target.traceId, target.runId, isCurrent)
+    if (target.traceId !== undefined) await selectAndPlayVerificationTrace(target.traceId, target.runId, isCurrent, knownTraceSource)
     else await openVerificationRun(target.runId, isCurrent, checkedRun)
   } else if (target.kind === 'simulation') {
     await selectAndPlaySimulationTrace(target.runId, isCurrent)
@@ -12071,6 +12081,7 @@ const traceModelSemanticsConsistent = computed(() => isModelSemanticsConsistent(
   currentTrace.value?.modelSemantics,
   activeTraceContext.value
 ))
+const traceHasGenerationOmissions = computed(() => getGenerationWarningCounts(currentTrace.value).total > 0)
 
 const attackPointDisplay = (semantics: ModelSemantics | null | undefined): string =>
   (semantics?.selectedAttackPoints || [])
@@ -13780,7 +13791,11 @@ const attackSelectionSummary = (
     <template v-if="activeFuzzingFinding || currentTrace.modelComplete === false || !traceModelSemanticsConsistent || traceBoardComparison === 'SEMANTICS_CHANGED'" #context>
       <p v-if="activeFuzzingFinding" class="playback-terminal__notice board-note" data-testid="fuzzing-playback-notice">{{ t('app.fuzzFindingReplayHint') }}</p>
       <p v-if="traceBoardComparison === 'SEMANTICS_CHANGED'" class="playback-terminal__notice board-surface-warning" data-testid="trace-model-version-warning">{{ t('app.runBoardSemanticsChanged') }}</p>
-      <p v-if="!activeFuzzingFinding && currentTrace.modelComplete === false" class="playback-terminal__notice board-surface-warning" data-testid="trace-timeline-incomplete-warning">{{ t('app.traceVisualization.verificationModelIncompletePlayback', { rules: currentTrace.disabledRuleCount || 0, specs: currentTrace.skippedSpecCount || 0 }) }}</p>
+      <p v-if="!activeFuzzingFinding && currentTrace.modelComplete === false" class="playback-terminal__notice board-surface-warning" data-testid="trace-timeline-incomplete-warning">
+        {{ traceHasGenerationOmissions
+          ? t('app.traceVisualization.verificationModelIncompletePlayback', { rules: currentTrace.disabledRuleCount, specs: currentTrace.skippedSpecCount })
+          : t('app.verificationInconclusiveDetail') }}
+      </p>
       <p v-if="!activeFuzzingFinding && !traceModelSemanticsConsistent" class="playback-terminal__notice board-surface-warning" data-testid="trace-model-semantics-warning">{{ t('app.modelSemanticsUnavailable') }}</p>
     </template>
     <template #run>
@@ -13797,7 +13812,7 @@ const attackSelectionSummary = (
         <section v-if="!activeFuzzingFinding" class="playback-run__section" data-testid="counterexample-run-context">
           <h3>{{ t('app.runScopeAndSnapshot') }}</h3>
           <dl class="playback-run__facts">
-            <div><dt>{{ t('app.modelCoverage') }}</dt><dd>{{ currentTrace.modelComplete ? t('app.completeModel') : t('app.incompleteModel') }}</dd></div>
+            <div v-if="currentTrace.modelComplete || traceHasGenerationOmissions"><dt>{{ t('app.modelCoverage') }}</dt><dd>{{ currentTrace.modelComplete ? t('app.completeModel') : t('app.incompleteModel') }}</dd></div>
             <div><dt>{{ t('app.traceVisualization.attackScenario') }}</dt><dd>{{ !traceModelSemanticsConsistent ? t('app.modelSemanticsUnavailable') : currentTrace.isAttack ? attackSelectionSummary(currentTrace.modelSemantics, currentTrace.attackBudget, 'verification') : t('app.traceVisualization.noAttackModelShort') }}</dd></div>
             <div><dt>{{ t('app.privacy') }}</dt><dd>{{ !traceModelSemanticsConsistent ? t('app.modelSemanticsUnavailable') : currentTrace.enablePrivacy ? t('app.traceVisualization.privacyPropagationEnabled') : t('app.traceVisualization.privacyPropagationNotModeled') }}</dd></div>
             <div><dt>{{ t('app.smvModelArtifactTitle') }}</dt><dd>{{ t('app.smvModelArtifactScope', { devices: currentTrace.modelSnapshot.deviceCount, rules: currentTrace.modelSnapshot.ruleCount, specs: currentTrace.modelSnapshot.specificationCount }) }}</dd></div>
@@ -13806,7 +13821,7 @@ const attackSelectionSummary = (
           <ul v-if="currentTrace.generationIssues.length" class="playback-run__issues board-text-warning" data-testid="counterexample-generation-issues">
             <li v-for="(issue, idx) in currentTrace.generationIssues" :key="`${issue.issueType}-${idx}`"><strong>{{ issue.itemLabel }}</strong><span>{{ t(generationIssueReasonKey(issue)) }}</span></li>
           </ul>
-          <p v-else-if="!currentTrace.modelComplete" class="playback-terminal__notice board-surface-warning">{{ t('app.generationIssueDetailsUnavailable') }}</p>
+          <p v-else-if="traceHasGenerationOmissions" class="playback-terminal__notice board-surface-warning">{{ t('app.generationIssueDetailsUnavailable') }}</p>
           <div class="playback-terminal__run-actions">
             <button v-if="currentTrace.verificationTaskId" type="button" data-testid="counterexample-open-owning-run" @click="openOwningVerificationRun(currentTrace.verificationTaskId)">
               <span class="material-symbols-outlined" aria-hidden="true">fact_check</span>{{ t('app.counterexampleOwningRun') }}

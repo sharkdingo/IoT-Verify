@@ -3,6 +3,7 @@ package cn.edu.nju.Iot_Verify.util.mapper;
 import cn.edu.nju.Iot_Verify.dto.trace.TraceDto;
 import cn.edu.nju.Iot_Verify.dto.model.AttackScenarioDto;
 import cn.edu.nju.Iot_Verify.dto.model.ModelSemanticsDto;
+import cn.edu.nju.Iot_Verify.dto.verification.VerificationOutcome;
 import cn.edu.nju.Iot_Verify.exception.PersistedDataIntegrityException;
 import cn.edu.nju.Iot_Verify.po.TracePo;
 import cn.edu.nju.Iot_Verify.po.VerificationTaskPo;
@@ -58,6 +59,15 @@ class TraceMapperTest {
     }
 
     @Test
+    void completedRunWithoutOutcomeFailsClosed() {
+        TracePo po = baseTrace(null);
+        run.setOutcome(null);
+
+        assertEquals("outcome", assertThrows(PersistedDataIntegrityException.class,
+                () -> mapper.toDto(po, runContext())).getField());
+    }
+
+    @Test
     void summaryRejectsMissingMismatchedOrPartialFrozenTokenProvenance() {
         TraceSummaryProjection trace = validSummaryProjection(9L);
         assertThrows(PersistedDataIntegrityException.class, () -> mapper.toSummaryDto(trace, null));
@@ -94,6 +104,7 @@ class TraceMapperTest {
     private TracePo baseTrace(String requestJson) {
         run = VerificationTaskPo.builder().id(9L).userId(1L)
                 .status(VerificationTaskPo.TaskStatus.COMPLETED)
+                .outcome(VerificationOutcome.VIOLATED)
                 .disabledRuleCount(0).skippedSpecCount(0).generationIssuesJson("[]").build();
         TracePo po = new TracePo();
         po.setId(1L);

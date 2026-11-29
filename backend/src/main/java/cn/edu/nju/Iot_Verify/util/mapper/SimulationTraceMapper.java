@@ -36,9 +36,7 @@ public class SimulationTraceMapper {
 
         List<String> logs = JsonUtils.readPersisted("simulation trace", po.getId(), "logsJson",
                 () -> JsonUtils.fromJsonToStringList(po.getLogsJson()));
-        List<ModelGenerationIssueDto> generationIssues = JsonUtils.readPersisted(
-                "simulation trace", po.getId(), "generationIssuesJson",
-                () -> readGenerationIssues(po.getGenerationIssuesJson()));
+        List<ModelGenerationIssueDto> generationIssues = readGenerationIssues(po.getId(), po.getGenerationIssuesJson());
         List<TraceStateDto> states = PersistedTraceEvidence.readStates(
                 "simulation trace", po.getId(), po.getStatesJson(), "state list is empty");
         requireStateMetadata(po.getId(), po.getStateCount(), po.getSteps(), po.getRequestedSteps());
@@ -85,9 +83,8 @@ public class SimulationTraceMapper {
 
         requireStateMetadata(projection.getId(), projection.getStateCount(),
                 projection.getSteps(), projection.getRequestedSteps());
-        List<ModelGenerationIssueDto> generationIssues = JsonUtils.readPersisted(
-                "simulation trace", projection.getId(), "generationIssuesJson",
-                () -> readGenerationIssues(projection.getGenerationIssuesJson()));
+        List<ModelGenerationIssueDto> generationIssues = readGenerationIssues(
+                projection.getId(), projection.getGenerationIssuesJson());
         int disabledRuleCount = ModelGenerationDiagnostics.disabledRuleCount(
                 generationIssues, JsonUtils.readPersisted("simulation trace", projection.getId(), "logsJson",
                         () -> JsonUtils.fromJsonToStringList(projection.getLogsJson())));
@@ -133,8 +130,9 @@ public class SimulationTraceMapper {
         }).toList();
     }
 
-    private List<ModelGenerationIssueDto> readGenerationIssues(String json) {
-        return JsonUtils.fromJsonList(json, ModelGenerationIssueDto.class);
+    private List<ModelGenerationIssueDto> readGenerationIssues(Long id, String json) {
+        return JsonUtils.readPersistedJsonRequired("simulation trace", id, "generationIssuesJson", json,
+                () -> JsonUtils.fromJsonList(json, ModelGenerationIssueDto.class));
     }
 
     private void requireInitiator(Long id, RunInitiator initiator) {

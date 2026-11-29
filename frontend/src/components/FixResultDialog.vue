@@ -270,10 +270,10 @@ const localizedFixLimitations = computed(() => {
   const messages: string[] = []
   const source = fixResult.value || faultLocalization.value
   if (source && source.sourceModelComplete === false) {
-    messages.push(t('app.fixSourceModelIncompleteLimitation', {
-      rules: source.sourceDisabledRuleCount,
-      specs: source.sourceSkippedSpecCount
-    }))
+    const { sourceDisabledRuleCount: rules, sourceSkippedSpecCount: specs } = source
+    messages.push(rules > 0 || specs > 0
+      ? t('app.fixSourceModelIncompleteLimitation', { rules, specs })
+      : t('app.fixSourceVerificationIncompleteLimitation'))
   }
   // While an option is listed, the footer states this beside the Apply it blocks (`applyBlockedReason`);
   // saying it here as well would give one fact two homes.

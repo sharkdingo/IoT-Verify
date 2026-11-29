@@ -568,9 +568,9 @@ unknown mutation outcome and requires a rule refresh before retry; the specializ
 **Drift guards** (all reject with `400` unless noted) ensure the earlier verification evidence
 still describes the model being changed:
 
-- **Source-model completeness** — apply rejects traces whose verification disabled any
-  rule or skipped any specification. The user must resolve generation warnings and
-  verify again before asking the system to certify a repair.
+- **Source verification completeness** — apply requires the
+  [complete-source-model guard](../api/verification.md#post-apiverifytracesidfixapply--apply-a-fix-suggestion)
+  to pass before evaluating a repair.
 
 - **Frozen-template replay and drift** — the trace stores the exact parsed manifests used
   by verification and one explicit `BUNDLED` or `CUSTOM` model-token source for every

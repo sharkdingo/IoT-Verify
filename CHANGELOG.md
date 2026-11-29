@@ -15,6 +15,18 @@ history into a technical spec. The spec content itself now lives under
 
 ## [Unreleased]
 
+### 2026-11-30
+
+#### Fixed
+
+- Keep confirmed counterexamples from inconclusive verification available in replay and the
+  assistant as partial evidence. Reject them as a source for automatic repair, including when no
+  rules or specifications were omitted.
+- Reject replay evidence whose model coverage contradicts its owning verification. Keep the
+  inconclusive-result notice separate from warnings about omitted rules or specifications.
+- Report missing generation diagnostics in completed simulation tasks and saved trajectories as
+  a persisted-data error.
+
 ### 2026-11-29
 
 #### Changed

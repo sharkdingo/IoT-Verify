@@ -31,8 +31,6 @@ jobs:
       frontend: ${{ steps.decide.outputs.frontend }}
       smoke: ${{ steps.decide.outputs.fast }}
       full: ${{ steps.decide.outputs.full }}
-      inert: ${{ steps.decide.outputs.inertOnly }}
-      reasons: ${{ steps.decide.outputs.reasons }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,12 +82,9 @@ jobs:
             echo "no usable base commit; routing without a path list"
             exit 0
           fi
-          {
-            echo "changed<<EOF"
-            git diff --name-only "$base" "$head"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
-          git diff --name-only "$base" "$head" | sed 's/^/  changed: /'
+          echo "changed<<EOF" >> "$GITHUB_OUTPUT"
+          git diff --name-only "$base" "$head" | tee -a "$GITHUB_OUTPUT" | sed 's/^/  changed: /'
+          echo "EOF" >> "$GITHUB_OUTPUT"
 
       - name: Decide tiers
         id: decide
@@ -343,8 +338,6 @@ jobs:
       contents: read
       actions: write
     uses: ./.github/workflows/full-ci.yml
-    with:
-      reason: ${{ needs.route.outputs.reasons }}
 
   fast-ci:
     name: Fast CI
