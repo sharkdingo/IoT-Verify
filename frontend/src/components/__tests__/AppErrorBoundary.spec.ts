@@ -4,7 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import AppErrorBoundary from '../AppErrorBoundary.vue'
-import { defineBoardSurface } from '../defineBoardSurface'
+import { definePreloadableBoardSurface } from '../defineBoardSurface'
 import { i18n as appI18n } from '@/assets/i18n'
 
 const i18n = createI18n({
@@ -28,12 +28,15 @@ describe('AppErrorBoundary', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     let rejectModule!: (error: Error) => void
     const module = new Promise<never>((_, reject) => { rejectModule = reject })
-    const OptionalBoardSurface = defineBoardSurface(() => module)
+    const load = vi.fn(() => module)
+    const { component: OptionalBoardSurface, preload } = definePreloadableBoardSurface(load)
+    preload()
     const wrapper = mount(AppErrorBoundary, {
       global: { plugins: [appI18n] },
       slots: { default: () => [h('button', 'Other workspace action'), h(OptionalBoardSurface)] }
     })
     try {
+      expect(load).toHaveBeenCalledOnce()
       expect(wrapper.get('[role="status"]').text()).toContain(appI18n.global.t('app.loadingBoardSurface'))
       rejectModule(new Error('Offline panel module'))
       await flushPromises()

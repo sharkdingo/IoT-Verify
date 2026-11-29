@@ -501,7 +501,7 @@ const resultDate = (item: ResultItem) => formatDate(resultTimestamp(item))
         <button v-for="layer in (['tasks', 'results'] as const)" :key="layer" type="button"
           :data-testid="`history-layer-${layer}`" class="history-tab"
           :class="activeLayer === layer ? 'board-bg-elevated board-text-strong shadow-sm' : 'board-text-muted hover:board-text-strong'"
-          :aria-pressed="activeLayer === layer" @click="emit('update:activeLayer', layer)">
+          :aria-pressed="activeLayer === layer" @click="activeLayer !== layer && emit('update:activeLayer', layer)">
           <span class="material-symbols-outlined text-base" aria-hidden="true">{{ layer === 'tasks' ? 'pending_actions' : 'fact_check' }}</span>
           {{ t(layer === 'tasks' ? 'app.taskStatusLayer' : 'app.historyResultsLayer') }}
           <span v-if="layer === 'tasks' && activeTasks.length" class="history-badge board-meta-chip">{{ activeTasks.length }}</span>

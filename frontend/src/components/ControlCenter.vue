@@ -6,7 +6,7 @@ import deviceImportJsonTemplateUrl from '@/assets/examples/device-list-template.
 import deviceImportCsvTemplateUrl from '@/assets/examples/device-list-template.csv?url&no-inline'
 import type { RuleForm } from '@/types/rule'
 import { ref, shallowRef, reactive, computed, nextTick, onBeforeUnmount, onMounted, useAttrs, watch, type Ref } from 'vue'
-import { defineBoardSurface } from '@/components/defineBoardSurface'
+import { defineBoardSurface, definePreloadableBoardSurface } from '@/components/defineBoardSurface'
 import { 
   specTemplateDetails, 
   relationOperators, 
@@ -1926,7 +1926,9 @@ const handleTemplateDragEnd = () => {
 
 // Panel state
 const SpecificationEditor = defineBoardSurface(() => import('./SpecificationEditor.vue'))
-const RuleBuilder = defineBoardSurface(() => import('@/components/RuleBuilder.vue'))
+const { component: RuleBuilder, preload: preloadRuleBuilder } = definePreloadableBoardSurface(
+  () => import('@/components/RuleBuilder.vue')
+)
 const localCollapsed = ref(typeof window !== 'undefined' && window.innerWidth < 768)
 const localActiveSection = ref<ControlCenterSection>('templates')
 
@@ -1947,6 +1949,7 @@ const activeSection = computed<ControlCenterSection>({
   // case silently ignored every selection change.
   get: () => isControlCenterSection(props.activeSection) ? props.activeSection : localActiveSection.value,
   set: (value: ControlCenterSection) => {
+    if (value === 'rules') preloadRuleBuilder()
     localActiveSection.value = value
     emit('update:active-section', value)
   }

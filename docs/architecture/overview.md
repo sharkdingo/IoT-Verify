@@ -132,14 +132,16 @@ A language switch keeps the current interface available and commits
 the new locale and preference after its catalogue is ready. The initial application imports
 assistant session controls independently of chat history and stream parsing. The shared HTTP
 transport validates task cancellation receipts without importing verification or replay payload
-decoders. The rule editor loads when its creation section first opens and retains its draft when
-the panel or tab is hidden.
+decoders. Rule editor loading and draft lifetime follow the
+[Control Center interaction rules](../guides/frontend-ui-conventions.md#4-dialogs-are-one-surface-with-three-sizes-and-four-tones).
 
 `views/board/useBoardTaskInbox.ts` owns summary rows, freshness, read feedback, and polling.
 `views/board/useBoardReplay.ts` owns the frozen scene, playback cursor, viewport, and evidence.
 The Board view has its own production chunk and coordinates URL changes, surface selection, and
-focus. Simulation and verification forms, result evidence, recommendations, and specification
-authoring load when their respective surfaces open, with feedback inside each waiting surface.
+focus. At startup it gives the authoritative scene request a head start, then dispatches layout
+and task reads while the scene request is in flight. Simulation and verification forms, result
+evidence, recommendations, and specification authoring load when their respective surfaces open,
+with feedback inside each waiting surface.
 The repair dialog retains its opener for focus restoration and can be dismissed during its
 first load. Scene and mutation receipt decoders load when their operation needs them. Scene file
 preparation reports a download failure independently of file validation.

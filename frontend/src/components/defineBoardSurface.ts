@@ -19,3 +19,13 @@ export const defineBoardSurface = <T extends Component>(loader: AsyncComponentLo
     delay: 0,
     loadingComponent: BoardSurfaceLoading
   }) as T
+
+export const definePreloadableBoardSurface = <T extends Component>(loader: AsyncComponentLoader<T>) => {
+  let pending: ReturnType<typeof loader> | undefined
+  // The mounted surface shares the original import, including any stylesheet still loading.
+  const load = () => pending ??= loader()
+  return {
+    component: defineBoardSurface(load),
+    preload: () => { void load().catch(() => undefined) }
+  }
+}

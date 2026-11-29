@@ -476,7 +476,7 @@ export const formalRunReadinessIssue = (
  * 1. Imports & Setup
  * ================================================================================= */
 import TemplateRuntimeFields from '@/components/TemplateRuntimeFields.vue'
-import { defineBoardSurface } from '@/components/defineBoardSurface'
+import { defineBoardSurface, definePreloadableBoardSurface } from '@/components/defineBoardSurface'
 import PendingFixDialog from './board/PendingFixDialog.vue'
 import {ref, shallowRef, reactive, computed, defineAsyncComponent, nextTick, onMounted, onBeforeUnmount, watch, watchPostEffect, h, type Ref, type VNode} from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
@@ -739,12 +739,15 @@ import { SIMULATION_STEPS_MIN, SIMULATION_STEPS_MAX,
   type AttackRunForm, type SimulationRunForm, type VerificationRunForm } from './board/formalRunForm'
 
 const DeviceDialog = defineAsyncComponent(() => import('../components/DeviceDialog.vue'))
-const SimulationTimeline = defineAsyncComponent(() => import('../components/SimulationTimeline.vue'))
+const { component: SimulationTimeline, preload: preloadSimulationTimeline } =
+  definePreloadableBoardSurface(() => import('../components/SimulationTimeline.vue'))
 const loadFixResultDialog = () => import('../components/FixResultDialog.vue')
 const FixResultDialog = shallowRef<Awaited<ReturnType<typeof loadFixResultDialog>>['default']>()
-const PlaybackChangesPanel = defineAsyncComponent(() => import('../components/PlaybackChangesPanel.vue'))
-const PlaybackTerminal = defineAsyncComponent(() => import('../components/PlaybackTerminal.vue'))
-const PlaybackStateDetails = defineAsyncComponent(() => import('../components/PlaybackStateDetails.vue'))
+const { component: PlaybackChangesPanel, preload: preloadPlaybackChanges } =
+  definePreloadableBoardSurface(() => import('../components/PlaybackChangesPanel.vue'))
+const { component: PlaybackTerminal, preload: preloadPlaybackTerminal } =
+  definePreloadableBoardSurface(() => import('../components/PlaybackTerminal.vue'))
+const PlaybackStateDetails = defineBoardSurface(() => import('../components/PlaybackStateDetails.vue'))
 const FuzzingPanel = defineAsyncComponent(() => import('../components/FuzzingPanel.vue'))
 const FuzzingResultDialog = defineAsyncComponent(() => import('../components/FuzzingResultDialog.vue'))
 const TraceHistoryPanel = defineAsyncComponent(() => import('../components/TraceHistoryPanel.vue'))
@@ -5443,11 +5446,15 @@ const loadBoardAuthScope = async (
   if (currentAuthUserId.value === null || !isCurrentBoardAuthScope(expectedAuthScopeEpoch)) return
   if (options.hydrateNotifications) hydrateFuzzNotificationState()
   const snapshotReady = requestBoardSnapshotRefresh({ force: true })
-  await Promise.all([
-    snapshotReady,
-    loadTaskInbox({ showLoading: false }),
-    loadBoardLayout(options.initialLayout === true, snapshotReady)
-  ])
+  // The scene read enters the mutation queue first so nonblocking reads do not take its connection.
+  const supportingReads = Promise.resolve().then(() => {
+    if (!isCurrentBoardAuthScope(expectedAuthScopeEpoch)) return
+    return Promise.all([
+      loadBoardLayout(options.initialLayout === true, snapshotReady),
+      loadTaskInbox({ showLoading: false })
+    ])
+  })
+  await Promise.all([snapshotReady, supportingReads])
 }
 
 onMounted(async () => {
@@ -10608,7 +10615,11 @@ const openSimulationAnimationFromSavedStates = (adoptRunAddress = true) => {
 
 const startPlayback = (source: BoardPlaybackSource, initialStateIndex: number): boolean => {
   const started = openPlayback(source, initialStateIndex, () => {
-    void refreshCurrentBoardModelFingerprints()
+    // The accepted state is ready. Load the visible controls together without competing with the trace read.
+    if (source.kind === 'simulation') preloadSimulationTimeline()
+    else preloadPlaybackTerminal()
+    preloadPlaybackChanges()
+    if (!loadingCurrentBoardModelFingerprints.value) void refreshCurrentBoardModelFingerprints()
     playbackTerminalTab.value = 'changes'
     playbackPanelOpen.value = true
     boardPanels.control.collapsed = true

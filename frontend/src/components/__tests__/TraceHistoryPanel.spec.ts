@@ -153,7 +153,7 @@ describe('TraceHistoryPanel two-layer semantics', () => {
     } finally { wrapper.unmount() }
   })
 
-  it('keeps existing run details mounted while refreshing their summaries', async () => {
+  it('refreshes existing run summaries on request and keeps their details mounted', async () => {
     const wrapper = mount(TraceHistoryPanel, {
       props: { ...baseProps, activeLayer: 'results', verificationRuns: [runWithSnapshot(31, snapshot(1))] },
       global: { plugins: [i18n] }
@@ -161,11 +161,20 @@ describe('TraceHistoryPanel two-layer semantics', () => {
     try {
       const details = wrapper.get<HTMLDetailsElement>('[data-testid="run-details-verification-31"]')
       details.element.open = true
+
+      await wrapper.get('[data-testid="history-layer-results"]').trigger('click')
+      expect(wrapper.emitted('update:activeLayer')).toBeUndefined()
+      await wrapper.get('button[aria-label="Refresh"]').trigger('click')
+      expect(wrapper.emitted('refresh-results')).toEqual([[]])
+
       await wrapper.setProps({ loadingResults: true })
       expect(wrapper.find('[data-testid="run-details-verification-31"]').exists()).toBe(true)
       await wrapper.setProps({ loadingResults: false })
       expect(wrapper.get('[data-testid="run-details-verification-31"]').element).toBe(details.element)
       expect(details.element.open).toBe(true)
+
+      await wrapper.get('[data-testid="history-layer-tasks"]').trigger('click')
+      expect(wrapper.emitted('update:activeLayer')).toEqual([['tasks']])
     } finally { wrapper.unmount() }
   })
 

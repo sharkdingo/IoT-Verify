@@ -509,6 +509,7 @@ ends up destroying work.
 Control Center creation tools share the panel's scroll region. Rule creation lives in
 its Rules tab as an inline `RuleBuilder`. All top-level creation, template-library and
 AI recommendation disclosures start closed; switching tabs preserves the user's choices.
+Selecting the Rules tab starts loading its editor, which mounts when its disclosure opens.
 Inspector Add/Edit actions explicitly open and focus the corresponding creation section.
 The rule editor provides
 trigger conditions, target action, optional
@@ -1176,7 +1177,8 @@ it must not trigger a canvas refit. No second transport row consumes the dock.
   History close, refresh and delete reuse the side-panel icon action, including danger
   feedback and disabled treatment. History filters use buttons on roomy screens and one labeled
   select on narrow or short screens. Compact layer tabs omit decorative icons so the first run's
-  title and timestamp remain readable before scrolling. Both filter presentations share the same
+  title and timestamp remain readable before scrolling. Selecting the current History layer keeps
+  its requests and open selection. Use Refresh to reload it. Both filter presentations share the same
   selected run type and retain the shared target floor. Active replay and running-tool
   indicators stay inside the tool button border; a paused replay must not keep an expanding
   background animation.
@@ -1202,6 +1204,9 @@ it must not trigger a canvas refit. No second transport row consumes the dock.
   Surface focus records its opener before the originating DOM is removed. A lazy exploration
   result keeps history mounted until the actual dialog reports readiness, including its first load. Results and replays
   opened directly from history return to the history entry when the cached row is no longer visible.
+  The canvas opens after the saved trajectory is validated. The timeline controls and Changes
+  panel begin loading together at that point, without competing with the trajectory request.
+  Replay uses an in-flight comparison for the current Board or starts a fresh read when idle.
   Playback initially focuses its labelled toolbar without automatically showing a button hint.
   Tab then reaches transport controls. Escape in the toolbar or terminal exits playback, while Escape consumed
   by contextual help only dismisses that help. Playback remains non-modal and does not trap Tab.

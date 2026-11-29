@@ -257,6 +257,28 @@ describe('Board authoritative read feedback', () => {
     expect(ports.fuzzingApi.getRuns).toHaveBeenCalledTimes(2)
   })
 
+  it('opens replay using an in-flight model comparison and refreshes when no read is active', () => {
+    const ports = state()
+    Object.assign(ports, {
+      loadingCurrentBoardModelFingerprints: ref(true),
+      preloadPlaybackTerminal: vi.fn(), preloadPlaybackChanges: vi.fn(),
+      openPlayback: (_source: unknown, _index: number, opened: () => void) => { opened(); return true },
+      playbackTerminalTab: ref('run'), playbackPanelOpen: ref(false),
+      boardPanels: { control: { collapsed: false }, inspector: { collapsed: false } }
+    })
+    const start = bind('startPlayback', ports)
+
+    expect(start({ kind: 'counterexample' }, 1)).toBe(true)
+    expect(ports.playbackPanelOpen.value).toBe(true)
+    expect(ports.refreshCurrentBoardModelFingerprints).not.toHaveBeenCalled()
+    expect(ports.preloadPlaybackTerminal).toHaveBeenCalledOnce()
+    expect(ports.preloadPlaybackChanges).toHaveBeenCalledOnce()
+
+    ports.loadingCurrentBoardModelFingerprints.value = false
+    expect(start({ kind: 'counterexample' }, 1)).toBe(true)
+    expect(ports.refreshCurrentBoardModelFingerprints).toHaveBeenCalledOnce()
+  })
+
   it('uses the adopted snapshot for a combined board and history refresh', async () => {
     const ports = state()
     const scene = { nodes: [], environmentVariables: [], rules: [], specifications: [], deviceTemplates: [] }
@@ -484,6 +506,31 @@ describe('Board authoritative read feedback', () => {
     await ports.loadBoardAuthScope(0, { initialLayout: true })
 
     expect(ports.refreshBoardSnapshot).toHaveBeenCalledOnce()
+    expect(ports.applyLoadedBoardLayout).toHaveBeenCalledExactlyOnceWith(savedLayout, true)
+  })
+
+  it('starts the queued scene read before layout and task reads without waiting for its response', async () => {
+    const ports = state()
+    const snapshot = deferred()
+    const started: string[] = []
+    Object.assign(ports, {
+      document: { visibilityState: 'visible' }, boardRefreshRequestedWhileBusy: false,
+      enqueueBoardMutation: (work: () => Promise<boolean>) => Promise.resolve().then(work),
+      refreshBoardSnapshot: () => { started.push('scene'); return snapshot.promise }
+    })
+    ports.requestBoardSnapshotRefresh = bind('requestBoardSnapshotRefresh', ports)
+    ports.boardApi.getLayout.mockImplementation(() => { started.push('layout'); return Promise.resolve(savedLayout) })
+    ports.loadTaskInbox.mockImplementation(() => { started.push('tasks'); return Promise.resolve(true) })
+
+    const loading = ports.loadBoardAuthScope(0, { initialLayout: true })
+    try {
+      await flushPromises()
+      expect(started).toEqual(['scene', 'layout', 'tasks'])
+      expect(ports.applyLoadedBoardLayout).not.toHaveBeenCalled()
+    } finally {
+      snapshot.resolve(true)
+      await loading
+    }
     expect(ports.applyLoadedBoardLayout).toHaveBeenCalledExactlyOnceWith(savedLayout, true)
   })
 

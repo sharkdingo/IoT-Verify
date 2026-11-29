@@ -17,6 +17,14 @@ history into a technical spec. The spec content itself now lives under
 
 ### 2026-11-30
 
+#### Changed
+
+- Prioritize the scene request when opening Board while layout and task reads remain concurrent.
+- Start loading the rule editor when its tab is selected. Load playback controls together after
+  accepting the trajectory so the controls do not compete with it for bandwidth.
+- Keep an already-selected history tab in place without restarting requests. Reuse a pending model
+  comparison when opening replay.
+
 #### Fixed
 
 - Keep confirmed counterexamples from inconclusive verification available in replay and the
