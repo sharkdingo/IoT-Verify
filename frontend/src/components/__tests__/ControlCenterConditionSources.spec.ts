@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { mount } from '@vue/test-utils'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ControlCenter from '../ControlCenter.vue'
@@ -70,8 +70,8 @@ const template = {
   }
 } as any
 
+enableAutoUnmount(afterEach)
 afterEach(() => {
-  document.body.innerHTML = ''
   vi.clearAllMocks()
 })
 
