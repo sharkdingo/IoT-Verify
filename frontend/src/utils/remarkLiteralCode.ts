@@ -2,8 +2,7 @@ import type { Plugin } from 'unified'
 import type { Root } from 'mdast'
 
 export const remarkLiteralCode: Plugin = function () {
-  // vue-mdr activates these fences before user remark transforms run. The chat
-  // supplies no interactive component/chart renderers: these are literal code.
+  // The chat displays reserved component and chart fences as literal JSON code.
   const parse = this.parser!
   this.parser = (source, file) => {
     const tree = parse(source, file)

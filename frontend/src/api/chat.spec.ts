@@ -27,16 +27,14 @@ vi.mock('@/api/http', () => ({
 }))
 
 import http from '@/api/http'
+import { getPendingConfirmation, getSessionHistory, sendStreamChat } from './chat'
 import {
   createSession,
-  getPendingConfirmation,
   getSessionActivity,
-  getSessionHistory,
   getSessionList,
   markSessionTerminalSeen,
-  requestSessionStop,
-  sendStreamChat
-} from './chat'
+  requestSessionStop
+} from './chatSessions'
 
 const successfulStreamResponse = (payload: string) => {
   const reader = {

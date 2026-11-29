@@ -1,4 +1,4 @@
-package cn.edu.nju.Iot_Verify.component.aitool;
+package cn.edu.nju.Iot_Verify.service.board;
 
 import cn.edu.nju.Iot_Verify.dto.board.BoardEnvironmentVariableDto;
 import cn.edu.nju.Iot_Verify.dto.device.DeviceNodeDto;

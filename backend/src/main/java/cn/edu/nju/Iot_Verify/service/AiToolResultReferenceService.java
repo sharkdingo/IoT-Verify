@@ -1,7 +1,7 @@
 package cn.edu.nju.Iot_Verify.service;
 
 import cn.edu.nju.Iot_Verify.component.ai.LlmMessageCodec;
-import cn.edu.nju.Iot_Verify.component.aitool.AiToolResultContract;
+import cn.edu.nju.Iot_Verify.component.ai.model.AiToolResultContract;
 import cn.edu.nju.Iot_Verify.exception.BadRequestException;
 import cn.edu.nju.Iot_Verify.po.ChatMessagePo;
 import cn.edu.nju.Iot_Verify.repository.ChatMessageRepository;

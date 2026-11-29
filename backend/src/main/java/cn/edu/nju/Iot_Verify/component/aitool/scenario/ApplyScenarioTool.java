@@ -1,6 +1,7 @@
 package cn.edu.nju.Iot_Verify.component.aitool.scenario;
 
 import cn.edu.nju.Iot_Verify.component.ai.model.LlmToolSpec;
+import cn.edu.nju.Iot_Verify.component.ai.state.AiScenarioDraftStore;
 import cn.edu.nju.Iot_Verify.component.aitool.AbstractAiTool;
 import cn.edu.nju.Iot_Verify.component.board.PortableSceneBatchMapper;
 import cn.edu.nju.Iot_Verify.component.board.PortableSceneDiagnostics;
@@ -14,6 +15,7 @@ import cn.edu.nju.Iot_Verify.exception.BoardReplacementStaleException;
 import cn.edu.nju.Iot_Verify.exception.ServiceUnavailableException;
 import cn.edu.nju.Iot_Verify.security.UserContextHolder;
 import cn.edu.nju.Iot_Verify.service.BoardStorageService;
+import cn.edu.nju.Iot_Verify.service.recommendation.ScenarioVerificationReadiness;
 import cn.edu.nju.Iot_Verify.util.FunctionParameterSchema;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;

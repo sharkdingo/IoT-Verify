@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { transpileModule, ScriptTarget } from 'typescript'
 import { computed, effectScope, nextTick, reactive, ref, shallowRef, watch, watchPostEffect } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
+import { useBoardReplay } from './useBoardReplay'
 
 const board = readFileSync(join(__dirname, '../Board.vue'), 'utf8')
 
@@ -160,11 +161,9 @@ describe('canvas render geometry capture', () => {
   })
 })
 
-const playbackStart = board.indexOf('const resetPlaybackViewport =')
+const playbackStart = board.indexOf('// Overview follows the free frame;')
 const playbackEnd = board.indexOf('const handleCreateDevice =', playbackStart)
 if (playbackStart < 0 || playbackEnd < 0) throw new Error('Playback viewport controls are missing')
-const modeStart = board.indexOf('let playbackViewportFollowsFit =')
-const modeEnd = board.indexOf('const environmentVariables =', modeStart)
 const navigationStart = board.indexOf('const setCanvasZoom =')
 const navigationEnd = board.indexOf('const canvasZoomPercent =', navigationStart)
 const centerStart = board.indexOf('const getVisibleCanvasCenterWorld =')
@@ -181,7 +180,8 @@ const zoomNavigation = new Function('ref', 'computed', 'getVisibleCanvasFrame', 
     const canvasPan = ref({ x: 100, y: 50 })
     const playbackCanvasZoom = ref(1)
     const playbackCanvasPan = ref({ x: 100, y: 50 })
-    let playbackViewportFollowsFit = true
+    const zoomPlaybackTo = zoom => { playbackCanvasZoom.value = zoom }
+    const panPlaybackTo = pan => { playbackCanvasPan.value = pan }
     let canvasStateTouchedBeforeLayout = false
     const renderedCanvasZoom = playback ? playbackCanvasZoom : canvasZoom
     const renderedCanvasPan = playback ? playbackCanvasPan : canvasPan
@@ -232,28 +232,28 @@ describe('canvas zoom frame ownership', () => {
   })
 })
 
-const playbackControls = new Function('activePlaybackScene',
-  'fittedViewportForNodes', 'playbackCanvasZoom', 'playbackCanvasPan', 'watch',
+const playbackControls = new Function('replay',
+  'fittedViewportForNodes', 'watch',
   'actionDockViewportWidth', 'boardViewportHeight', 'playbackPanelOpen', 'playbackTerminalTab',
   'boardPanels', 'effectiveControlPanelWidth', 'effectiveInspectorPanelWidth', 'actionDockReservedWidth',
   'getVisibleCanvasFrame',
   transpileModule(`
     const isCanvasNavigationLocked = { value: false }
     const layoutHydrated = { value: true }
-    const renderedCanvasZoom = playbackCanvasZoom
-    const renderedCanvasPan = playbackCanvasPan
+    const { scene: activePlaybackScene, zoom: renderedCanvasZoom, pan: renderedCanvasPan,
+      fit: fitPlaybackViewport, panTo: panPlaybackTo, zoomTo: zoomPlaybackTo,
+      updateFrame: updatePlaybackFrame } = replay
     const renderedCanvasNodes = { get value() { return activePlaybackScene.value?.nodes ?? [] } }
     const canvasZoom = { value: 1 }
     const canvasPan = { value: { x: 0, y: 0 } }
     const clampZoom = value => value
-    ${board.slice(modeStart, modeEnd)}
     ${board.slice(centerStart, centerEnd)}
     ${board.slice(navigationStart, navigationEnd)}
     ${board.slice(panStart, panEnd)}
     ${board.slice(playbackStart, playbackEnd)}
     const setPlaybackScene = scene => {
-      activePlaybackScene.value = scene
-      resetPlaybackViewport()
+      if (scene) replay.start({ kind: 'counterexample', trace: { playbackScene: scene, states: [] } }, 0, () => {})
+      else replay.close()
     }
     return { setPlaybackScene, setCanvasZoom, panCanvasToWorldCenter, fitToContent }
   `, {
@@ -296,18 +296,17 @@ describe('canvas overview fitting', () => {
     { width: 1440, height: 360 },
     { width: 640, height: 900 }
   ])('refits the frozen playback when the viewport becomes $width x $height', async viewport => {
-    const scene = ref<{ nodes: { id: string }[] } | null>(null)
     const width = ref(640)
     const height = ref(360)
-    const zoom = ref(1)
-    const pan = ref({ x: 0, y: 0 })
     const scope = effectScope()
     try {
-      const controls = scope.run(() => playbackControls(scene,
+      const replay = scope.run(() => useBoardReplay(key => key))!
+      const { zoom, pan } = replay
+      const controls = scope.run(() => playbackControls(replay,
         (nodes: { id: string }[]) => {
           expect(nodes).toEqual([{ id: 'frozen-device' }])
           return { zoom: width.value / 1000, pan: { x: width.value / 2, y: height.value / 2 } }
-        }, zoom, pan, watch, width, height, ref(true), ref('timeline'),
+        }, watch, width, height, ref(true), ref('timeline'),
         reactive({ control: { collapsed: true }, inspector: { collapsed: true } }), ref(320), ref(320), ref(72),
         () => ({ left: 0, top: 0, width: width.value, height: height.value })))!
       controls.setPlaybackScene({ nodes: [{ id: 'frozen-device' }] })
@@ -335,7 +334,6 @@ describe('canvas overview fitting', () => {
   })
 
   it('refits when sidebars collapse or resize and when the tool dock changes width', async () => {
-    const scene = ref<{ nodes: { id: string }[] } | null>(null)
     const panels = reactive({ control: { collapsed: true }, inspector: { collapsed: true } })
     const controlWidth = ref(320)
     const inspectorWidth = ref(320)
@@ -344,8 +342,9 @@ describe('canvas overview fitting', () => {
     const fitted = vi.fn(() => ({ zoom: 0.5, pan: { x: 250, y: 150 } }))
     const scope = effectScope()
     try {
-      const controls = scope.run(() => playbackControls(scene,
-        fitted, ref(1), ref({ x: 0, y: 0 }), watch, ref(1024), ref(768), ref(true), terminalTab,
+      const replay = scope.run(() => useBoardReplay(key => key))!
+      const controls = scope.run(() => playbackControls(replay,
+        fitted, watch, ref(1024), ref(768), ref(true), terminalTab,
         panels, controlWidth, inspectorWidth, dockWidth,
         () => ({ left: 0, top: 0, width: 1024, height: 768 })))!
       controls.setPlaybackScene({ nodes: [{ id: 'frozen-device' }] })
@@ -364,7 +363,7 @@ describe('canvas overview fitting', () => {
         await nextTick()
         await nextTick()
         expect(fitted).toHaveBeenCalledOnce()
-        expect(fitted).toHaveBeenCalledWith([{ id: 'frozen-device' }])
+        expect(replay.scene.value?.nodes).toEqual([{ id: 'frozen-device' }])
       }
       fitted.mockClear()
       for (const tab of ['changes', 'details', 'timeline']) {
@@ -377,14 +376,14 @@ describe('canvas overview fitting', () => {
   })
 
   it.each(['zoom', 'pan'])('preserves manual %s and the viewed world center through frame changes', async navigation => {
-    const scene = ref<{ nodes: { id: string }[] } | null>(null)
     const width = ref(1180)
     const height = ref(871)
     const panelOpen = ref(true)
     const terminalTab = ref('timeline')
     const panels = reactive({ control: { collapsed: true }, inspector: { collapsed: false } })
-    const zoom = ref(1)
-    const pan = ref({ x: 0, y: 0 })
+    const scope = effectScope()
+    const replay = scope.run(() => useBoardReplay(key => key))!
+    const { zoom, pan } = replay
     const frame = () => ({
       left: 56, top: 64,
       width: width.value - 56 - (panels.inspector.collapsed ? 56 : 320) - 72,
@@ -395,10 +394,9 @@ describe('canvas overview fitting', () => {
       x: (frame().left + frame().width / 2 - pan.value.x) / zoom.value,
       y: (frame().top + frame().height / 2 - pan.value.y) / zoom.value
     })
-    const scope = effectScope()
     try {
-      const controls = scope.run(() => playbackControls(scene,
-        fitted, zoom, pan, watch, width, height, panelOpen, terminalTab, panels, ref(320), ref(320), ref(72), frame))!
+      const controls = scope.run(() => playbackControls(replay,
+        fitted, watch, width, height, panelOpen, terminalTab, panels, ref(320), ref(320), ref(72), frame))!
       controls.setPlaybackScene({ nodes: [{ id: 'frozen-device' }] })
       await nextTick()
       await nextTick()

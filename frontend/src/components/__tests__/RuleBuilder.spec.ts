@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import RuleBuilder from '../RuleBuilder.vue'
 import type { DeviceNode } from '@/types/node'
 import actualI18n from '@/assets/i18n'
+import englishMessages from '@/assets/locales/en'
 import { BOARD_ITEM_EDIT_OUTCOME_UNKNOWN } from '@/composables/useUnconfirmedBoardItemEdit'
 import boardApi, {
   type DuplicateRuleCheckResult,
@@ -28,7 +29,7 @@ const i18n = createI18n({
   messages: {
     en: {
       app: {
-        ...actualI18n.global.getLocaleMessage('en').app,
+        ...englishMessages.app,
         api: 'API',
         actionEvent: 'Action Event',
         action: 'Action',

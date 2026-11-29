@@ -1,17 +1,41 @@
 <script setup lang="ts">
-import { ref, computed, onUnmounted, type VNode } from "vue";
+import { ref, computed, onUnmounted, shallowRef, watch } from 'vue';
 import { CheckOutlined, CopyOutlined } from '@ant-design/icons-vue';
 import { useI18n } from 'vue-i18n';
+import { CHAT_CODE_THEME, loadChatCodeHighlight } from '@/utils/chatCodeHighlight';
 
 const props = defineProps<{
-  highlightVnode: VNode;
+  source: string;
   language: string;
 }>();
 
 const copyState = ref<'idle' | 'copied' | 'failed'>('idle');
-const contentRef = ref<HTMLElement>();
+const syntax = shallowRef<Awaited<ReturnType<typeof loadChatCodeHighlight>> | null>(null);
+const highlightVisible = ref(false);
+const highlightKey = ref(0);
 const { t } = useI18n();
 let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
+
+watch(() => props.language, async (language, _, onCleanup) => {
+  syntax.value = null;
+  highlightVisible.value = false;
+  let current = true;
+  onCleanup(() => { current = false; });
+  try {
+    const loaded = await loadChatCodeHighlight(language);
+    if (current) syntax.value = loaded;
+  } catch {
+    // Literal code remains readable and copyable if a syntax asset is unavailable.
+  }
+}, { immediate: true });
+
+watch(() => props.source, (source, previous) => {
+  // The streaming renderer only accepts appended text. Replacements need a new stream.
+  if (!source.startsWith(previous)) {
+    highlightVisible.value = false;
+    highlightKey.value++;
+  }
+});
 
 function showCopyState(state: 'copied' | 'failed') {
   copyState.value = state;
@@ -23,11 +47,9 @@ function showCopyState(state: 'copied' | 'failed') {
 }
 
 async function copyHandle() {
-  if (!contentRef.value) return;
-  const text = contentRef.value.textContent || "";
   try {
     if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable');
-    await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText(props.source);
     showCopyState('copied');
   } catch {
     showCopyState('failed');
@@ -58,20 +80,56 @@ const langLabel = computed(() => props.language?.toUpperCase() || "TEXT");
       </button>
     </div>
 
-    <div ref="contentRef" class="code-content">
-      <component :is="props.highlightVnode" />
+    <div class="code-content">
+      <pre v-if="!highlightVisible" class="literal-code"><code>{{ source }}</code></pre>
+      <component
+        :is="syntax.renderer"
+        v-if="syntax"
+        :key="highlightKey"
+        :highlighter="syntax.highlighter"
+        :lang="syntax.lang"
+        :theme="CHAT_CODE_THEME"
+        :code="source"
+        :style="{ background: 'var(--chat-code-background)', color: 'var(--chat-code-foreground)' }"
+        @stream-start="highlightVisible = true"
+      />
     </div>
   </div>
 </template>
 
 <style scoped>
 .code-block-container {
+  --chat-code-background: hsl(0 0% 93%);
+  --chat-code-foreground: hsl(0 0% 9%);
+  --chat-code-token-constant: oklch(53.18% 0.2399 256.99);
+  --chat-code-token-string: oklch(51.75% 0.1453 147.65);
+  --chat-code-token-comment: hsl(0 0% 40%);
+  --chat-code-token-keyword: oklch(53.5% 0.2058 2.84);
+  --chat-code-token-parameter: oklch(52.79% 0.1496 54.65);
+  --chat-code-token-function: oklch(47.18% 0.2579 304);
+  --chat-code-token-string-expression: var(--chat-code-token-string);
+  --chat-code-token-punctuation: var(--chat-code-foreground);
+  --chat-code-token-link: var(--chat-code-token-string);
+  --chat-code-token-number: #111;
+  --chat-code-token-property: var(--chat-code-token-constant);
   margin: var(--iot-space-lg) 0;
   border-radius: var(--iot-radius-action);
   overflow: hidden;
   border: 1px solid var(--border);
   background: var(--surface-muted);
   transition: border-color var(--iot-motion-fast);
+}
+
+.dark .code-block-container {
+  --chat-code-background: hsl(0 0% 9%);
+  --chat-code-foreground: hsl(0 0% 93%);
+  --chat-code-token-constant: oklch(71.7% 0.1648 250.79);
+  --chat-code-token-string: oklch(73.1% 0.2158 148.29);
+  --chat-code-token-comment: hsl(0 0% 63%);
+  --chat-code-token-keyword: oklch(69.36% 0.2223 3.91);
+  --chat-code-token-parameter: oklch(77.21% 0.1991 64.28);
+  --chat-code-token-function: oklch(69.87% 0.2037 309.51);
+  --chat-code-token-number: #fff;
 }
 
 /* Header shares the application surface in both themes. */
@@ -132,7 +190,7 @@ const langLabel = computed(() => props.language?.toUpperCase() || "TEXT");
 }
 
 /* Shiki's syntax ink and background form a pair; keep the padding on that painted surface. */
-:deep(pre.shiki) {
+:deep(pre.shiki), .literal-code {
   margin: 0;
   padding: var(--iot-space-md) var(--iot-space-lg);
 }

@@ -1,5 +1,6 @@
 package cn.edu.nju.Iot_Verify.component.aitool.scenario;
 
+import cn.edu.nju.Iot_Verify.component.ai.state.AiScenarioDraftStore;
 import cn.edu.nju.Iot_Verify.component.board.PortableSceneBatchMapper;
 import cn.edu.nju.Iot_Verify.dto.board.BoardBatchDto;
 import cn.edu.nju.Iot_Verify.dto.board.BoardReplacementPreviewDto;

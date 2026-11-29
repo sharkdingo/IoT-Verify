@@ -1,12 +1,15 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import ts from 'typescript'
-import { computed, ref } from 'vue'
-import { describe, expect, it, vi } from 'vitest'
-import { createPagedRequestCoordinator } from '@/utils/pagedRequestCoordinator'
+import { computed, effectScope, ref, type EffectScope } from 'vue'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import boardApi from '@/api/board'
+import fuzzingApi from '@/api/fuzzing'
+import simulationApi from '@/api/simulation'
+import { isActiveTaskStatus, useBoardTaskInbox } from './useBoardTaskInbox'
 import { readDeletionReceipt } from '@/utils/boardWriteReceipt'
 import { activeTaskProgressStage } from '@/utils/runResponse'
-import { errorDetails, localizedErrorMessage, type ApiErrorDetails } from '@/utils/userMessage'
+import { errorDetails, localizedErrorMessage } from '@/utils/userMessage'
 import { classifyTrackedFuzzRunError } from './fuzzingRecovery'
 
 const board = readFileSync(join(process.cwd(), 'src/views/Board.vue'), 'utf8')
@@ -23,24 +26,40 @@ const bind = (name: string, ports: Record<string, unknown>) => {
   return new Function('ports', `with (ports) { ${javascript}; return ${name} }`)(ports)
 }
 
+const scopes: EffectScope[] = []
+afterEach(() => {
+  scopes.splice(0).forEach(scope => scope.stop())
+  vi.restoreAllMocks()
+})
+
 const context = () => {
+  const scope = effectScope()
+  scopes.push(scope)
+  const watchedTaskId = vi.fn()
+  const reconcileTrackedFuzzTasks = vi.fn().mockResolvedValue(undefined)
+  const inbox = scope.run(() => useBoardTaskInbox({
+    watchedTaskId,
+    reconcileExploration: reconcileTrackedFuzzTasks,
+    needsBackgroundRefresh: () => false
+  }))!
+  inbox.upsertVerification({ id: 1 })
+  inbox.upsertSimulation({ id: 2 })
+  inbox.upsertFuzzing({ id: 3 })
   const ports = {
-    boardLifecycleDisposed: false, taskInboxLoadingEpoch: 0,
-    taskInboxRequests: createPagedRequestCoordinator(), loadingTaskHistory: ref(false),
-    captureBoardRunOwner: () => () => true, isActiveTaskStatus: (status: string) => ['PENDING', 'RUNNING'].includes(status),
+    boardLifecycleDisposed: false,
+    loadingTaskHistory: inbox.loading,
+    captureBoardRunOwner: () => () => true, isActiveTaskStatus,
     historyPanelIntentEpoch: 0, activeHistoryLayer: ref('tasks'), tracksRun: () => false,
-    taskInboxError: ref<ApiErrorDetails | null>(null),
-    verificationTasks: ref([{ id: 1 }]), simulationTasks: ref([{ id: 2 }]), fuzzingTasks: ref([{ id: 3 }]),
-    fetchVerificationTasks: vi.fn().mockResolvedValue({ tasks: [{ id: 11 }], excludedIds: [] }),
-    fetchSimulationTasks: vi.fn().mockResolvedValue({ tasks: [{ id: 12 }], excludedIds: [] }),
-    fetchFuzzingTasks: vi.fn().mockResolvedValue({ tasks: [{ id: 13 }], excludedIds: [] }),
-    reconcileTrackedFuzzTasks: vi.fn().mockResolvedValue(undefined),
-    taskSummaryTimestamp: () => 0, notifyError: vi.fn(), t: (key: string) => key,
-    errorDetails, extractApiErrorMessage: (error: Error, fallback: string) => localizedErrorMessage(error, fallback, 'en'),
-    mergeTaskSummariesPreservingExcluded: null as any
+    taskInboxError: inbox.failure,
+    verificationTasks: inbox.verification, simulationTasks: inbox.simulation, fuzzingTasks: inbox.fuzzing,
+    removeTaskSummary: inbox.remove,
+    fetchVerificationTasks: vi.spyOn(boardApi, 'getTasks').mockImplementation(vi.fn().mockResolvedValue([{ id: 11 }])),
+    fetchSimulationTasks: vi.spyOn(simulationApi, 'getTasks').mockImplementation(vi.fn().mockResolvedValue([{ id: 12 }])),
+    fetchFuzzingTasks: vi.spyOn(fuzzingApi, 'getTasks').mockImplementation(vi.fn().mockResolvedValue([{ id: 13 }])),
+    reconcileTrackedFuzzTasks, notifyError: vi.fn(), t: (key: string) => key,
+    errorDetails, extractApiErrorMessage: (error: Error, fallback: string) => localizedErrorMessage(error, fallback, 'en')
   }
-  ports.mergeTaskSummariesPreservingExcluded = bind('mergeTaskSummariesPreservingExcluded', ports)
-  return { ports, load: bind('loadTaskInbox', ports) }
+  return { ports, inbox, watchedTaskId, scope, load: inbox.load }
 }
 
 const deferred = () => {
@@ -51,13 +70,13 @@ const deferred = () => {
 }
 
 const dismissalContext = () => {
-  const { ports: base } = context()
+  const { ports: base, load } = context()
   const createApi = () => ({ deleteTask: vi.fn(), getTask: vi.fn() })
   const ports = Object.assign(base, {
     boardApi: createApi(), simulationApi: createApi(), fuzzingApi: createApi(),
     pendingTaskActionKeys: ref(new Set<string>()), readDeletionReceipt,
     captureBoardRunOwner: vi.fn<() => () => boolean>(() => () => true),
-    loadTaskInbox: vi.fn(), invalidateTaskInboxRequests: vi.fn(),
+    loadTaskInbox: vi.fn(),
     clearFuzzNotifications: vi.fn(), untrackFuzzTask: vi.fn(),
     notifySuccess: vi.fn(), notifyBlocked: vi.fn(), publishBoardInvalidation: vi.fn(), currentAuthUserId: ref(42)
   })
@@ -65,7 +84,7 @@ const dismissalContext = () => {
     Object.assign(ports, { [name]: bind(name, ports) })
   }
   const dismiss = bind('dismissBoardTask', ports)
-  return { ports, verification: (id: number) => dismiss('verification', id),
+  return { ports, load, verification: (id: number) => dismiss('verification', id),
     simulation: (id: number) => dismiss('simulation', id), fuzzing: (id: number) => dismiss('fuzzing', id) }
 }
 
@@ -125,15 +144,27 @@ describe('task record dismissal', () => {
     await dismissing
 
     expect(ports.simulationTasks.value).toEqual([{ id: 2 }])
-    expect(ports.invalidateTaskInboxRequests).not.toHaveBeenCalled()
     expect(ports.notifySuccess).not.toHaveBeenCalled()
+  })
+
+  it('keeps a dismissed task absent while adopting the other rows of a delayed list', async () => {
+    const { ports, fuzzing, load } = dismissalContext()
+    const stale = deferred()
+    ports.fetchFuzzingTasks.mockReturnValueOnce(stale.promise)
+    ports.fuzzingApi.deleteTask.mockResolvedValueOnce(undefined)
+    const loading = load()
+    await fuzzing(3)
+    stale.resolve([{ id: 3 }, { id: 13 }])
+
+    expect(await loading).toBe(true)
+    expect(ports.fuzzingTasks.value).toEqual([{ id: 13 }])
   })
 })
 
 const openingContext = () => {
   const state = context()
   const ports = Object.assign(state.ports, {
-    loadTaskInbox: state.load, taskInboxBackgroundRefreshPromise: null as Promise<boolean> | null,
+    loadTaskInbox: state.load,
     isModelPlaybackActive: ref(false), isSceneReplacementInProgress: ref(false), historyPanelIntentEpoch: 0,
     pendingHistoryRunTarget: null,
     historyDetailRequests: { invalidate: vi.fn() }, closeResultSurfaces: vi.fn(),
@@ -151,15 +182,35 @@ const openingContext = () => {
     Object.assign(ports, { [name]: bind(name, ports) })
   }
   return { ports, open: bind('openTaskInbox', ports),
-    refreshInBackground: bind('refreshTaskInboxInBackground', ports) }
+    refreshInBackground: () => state.load({ showLoading: false }) }
 }
 
 describe('task inbox read failures', () => {
+  it('keeps independent task lists readable while a watched task receives progress', async () => {
+    const { ports, inbox, load } = context()
+    inbox.upsertVerification({ id: 1, status: 'RUNNING', progress: 12 })
+    const verification = deferred()
+    const simulation = deferred()
+    ports.fetchVerificationTasks.mockReturnValueOnce(verification.promise)
+    ports.fetchSimulationTasks.mockReturnValueOnce(simulation.promise)
+    const loading = load()
+
+    // Both lists were requested before Watch began, so neither excluded the task.
+    inbox.upsertVerification({ id: 1, status: 'RUNNING', progress: 36 })
+    verification.resolve([{ id: 1, status: 'RUNNING', progress: 12 }, { id: 11 }])
+    simulation.resolve([{ id: 1 }])
+
+    expect(await loading).toBe(true)
+    expect(ports.verificationTasks.value).toEqual([{ id: 1, status: 'RUNNING', progress: 36 }, { id: 11 }])
+    expect(ports.simulationTasks.value).toEqual([{ id: 1 }])
+  })
+
   it('keeps a confirmed cancellation despite a late inbox cancel error and still reports unknown failures', async () => {
     const state = context()
     const response = deferred()
+    state.inbox.upsertVerification({ id: 1, status: 'RUNNING' })
+    state.inbox.upsertVerification({ id: 11, status: 'RUNNING' })
     const ports = Object.assign(state.ports, {
-      verificationTasks: ref([{ id: 1, status: 'RUNNING' }, { id: 11, status: 'RUNNING' }]),
       pendingTaskActionKeys: ref(new Set<string>()), watchedTaskId: () => undefined,
       showHistoryPanel: ref(false), loadTaskInbox: state.load,
       presentUnconfirmedTaskCancellation: vi.fn(),
@@ -173,9 +224,9 @@ describe('task inbox read failures', () => {
     }
     const cancel = bind('cancelBoardTask', ports)
     const cancelling = cancel('verification', 1)
-    ports.fetchVerificationTasks.mockResolvedValue({
-      tasks: [{ id: 1, status: 'CANCELLED' }, { id: 11, status: 'RUNNING' }], excludedIds: []
-    })
+    ports.fetchVerificationTasks.mockImplementation(vi.fn().mockResolvedValue([
+      { id: 1, status: 'CANCELLED' }, { id: 11, status: 'RUNNING' }
+    ]))
     expect(await state.load()).toBe(true)
 
     response.reject(new Error('Cancel response failed'))
@@ -195,23 +246,24 @@ describe('task inbox read failures', () => {
     const refresh = deferred()
     const receipt = deferred()
     const watching = ref({ taskId: null as number | null, statusKey: 'app.taskStatusRunning' })
+    state.watchedTaskId.mockImplementation(kind => kind === 'verification' ? watching.value.taskId ?? undefined : undefined)
+    state.inbox.upsertVerification({ id: 1, status: 'RUNNING', progress: 35, progressStage: 'GENERATING_MODEL' })
     const ports = Object.assign(state.ports, {
-      verificationTasks: ref([{ id: 1, status: 'RUNNING', progress: 35, progressStage: 'GENERATING_MODEL' }]),
+      upsertVerificationTaskSummary: state.inbox.upsertVerification,
       pendingTaskActionKeys: ref(new Set<string>()), watchedTaskId: () => watching.value.taskId ?? undefined,
       asyncVerificationTask: watching, verificationCancelRequested: ref(false),
       activeTaskProgressStage,
       tracksRun: () => watching.value.taskId !== null, showHistoryPanel: ref(true), activeHistoryLayer: ref('tasks'),
-      notifyInfo: vi.fn(), loadTaskInbox: state.load, taskInboxBackgroundRefreshPromise: null,
+      notifyInfo: vi.fn(), loadTaskInbox: state.load,
       boardApi: { cancelTask: vi.fn().mockReturnValue(receipt.promise) }
     })
-    for (const name of ['taskActionKey', 'withTaskActionLock', 'invalidateTaskInboxRequests', 'upsertTaskSummary',
-      'upsertVerificationTaskSummary', 'taskProgressStatusKey', 'applyTaskCancellationStatus',
+    for (const name of ['taskActionKey', 'withTaskActionLock', 'taskProgressStatusKey', 'applyTaskCancellationStatus',
       'isWatchedTaskCancelled', 'isTaskCancellationKnown', 'hasCancelledTaskRow', 'hasVisibleCancelledTaskRow',
       'cancellationTaskLabel', 'notifyTaskCancellationResult']) {
       Object.assign(ports, { [name]: bind(name, ports) })
     }
     ports.fetchSimulationTasks.mockReturnValue(refresh.promise)
-    ports.fetchVerificationTasks.mockResolvedValue({ tasks: [], excludedIds: [1] })
+    ports.fetchVerificationTasks.mockResolvedValue([])
     const cancelling = bind('cancelBoardTask', ports)('verification', 1)
     watching.value.taskId = 1
     ports.showHistoryPanel.value = false
@@ -242,7 +294,7 @@ describe('task inbox read failures', () => {
     }
     const reconcile = bind('reconcileTrackedFuzzTasks', ports)
     const tasks = missing === 'task status' ? [] : [{ id: 7, status: 'COMPLETED', runId: 7 }]
-    await reconcile(tasks, [], () => true)
+    await reconcile(tasks, () => true)
 
     if (missing === 'task status') {
       expect(ports.untrackFuzzTask).toHaveBeenCalledExactlyOnceWith(7)
@@ -266,14 +318,14 @@ describe('task inbox read failures', () => {
       if (phase === 'during-reconcile') ports.reconcileTrackedFuzzTasks.mockReturnValueOnce(reconciliation.promise)
       const opening = open()
       if (phase === 'during-reconcile') {
-        olderRead.resolve({ tasks: [{ id: 21 }], excludedIds: [] })
+        olderRead.resolve([{ id: 21 }])
         await vi.waitFor(() => expect(ports.reconcileTrackedFuzzTasks).toHaveBeenCalledOnce())
       }
       const background = refreshInBackground()
       newerRead.reject(new Error('Latest task read failed'))
       expect(await background).toBe(false)
       if (phase === 'failure') olderRead.reject(new Error('Older task read failed'))
-      else if (phase === 'before-reconcile') olderRead.resolve({ tasks: [{ id: 21 }], excludedIds: [] })
+      else if (phase === 'before-reconcile') olderRead.resolve([{ id: 21 }])
       else reconciliation.resolve()
       await opening
 
@@ -311,9 +363,11 @@ describe('task inbox read failures', () => {
   })
 
   it('clears the old failure only after a successful authoritative read, preserving excluded tasks', async () => {
-    const { ports, load } = context()
-    ports.taskInboxError.value = { cause: 'Previous failure', details: [], fields: {} }
-    ports.fetchVerificationTasks.mockResolvedValue({ tasks: [{ id: 11 }], excludedIds: [1] })
+    const { ports, load, watchedTaskId } = context()
+    watchedTaskId.mockImplementation(kind => kind === 'verification' ? 1 : undefined)
+    ports.fetchVerificationTasks.mockRejectedValueOnce(new Error('Previous failure'))
+    expect(await load()).toBe(false)
+    expect(ports.taskInboxError.value?.cause).toBe('Previous failure')
     expect(await load()).toBe(true)
     expect(ports.taskInboxError.value).toBeNull()
     expect(ports.verificationTasks.value).toEqual([{ id: 1 }, { id: 11 }])
@@ -342,5 +396,31 @@ describe('task inbox read failures', () => {
     expect(ports.taskInboxError.value).toMatchObject({ cause: 'Background read failed' })
     expect(ports.loadingTaskHistory.value).toBe(false)
     expect(ports.notifyError).not.toHaveBeenCalled()
+  })
+
+  it('coalesces background lists and retires the pending read and timer with the inbox', async () => {
+    vi.useFakeTimers()
+    try {
+      const { ports, inbox, scope } = context()
+      inbox.startPolling()
+      inbox.startPolling()
+      expect(vi.getTimerCount()).toBe(1)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(ports.fetchVerificationTasks).not.toHaveBeenCalled()
+
+      inbox.upsertVerification({ id: 1, status: 'RUNNING' })
+      const pending = deferred()
+      ports.fetchVerificationTasks.mockReturnValueOnce(pending.promise)
+      await vi.advanceTimersByTimeAsync(10000)
+      expect(ports.fetchVerificationTasks).toHaveBeenCalledOnce()
+
+      scope.stop()
+      pending.resolve([{ id: 11 }])
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(ports.verificationTasks.value).toEqual([{ id: 1, status: 'RUNNING' }])
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

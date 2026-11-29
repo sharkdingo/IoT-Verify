@@ -63,6 +63,9 @@ export const CHAT_EXECUTION_STATUSES = [
     'COMPLETED', 'AWAITING_CONFIRMATION', 'PARTIAL', 'STOPPED', 'DISCONNECTED', 'FAILED'
 ] as const
 export type ChatExecutionStatus = typeof CHAT_EXECUTION_STATUSES[number]
+const chatExecutionStatuses = new Set<unknown>(CHAT_EXECUTION_STATUSES)
+export const isChatExecutionStatus = (value: unknown): value is ChatExecutionStatus =>
+  chatExecutionStatuses.has(value)
 
 export const CHAT_MESSAGE_ROLES = ['user', 'assistant'] as const
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { i18n } from '@/assets/i18n'
 import ControlCenter from '../ControlCenter.vue'
@@ -16,6 +16,7 @@ describe('board modal surfaces', () => {
       props: { activeSection: 'specs', nodes: [], deviceTemplates: [] },
       global: { plugins: [i18n] }
     })
+    await vi.dynamicImportSettled()
 
     const templateSelect = wrapper.get('[data-testid="spec-template-select"]')
     const templateOption = templateSelect.findAll('option')

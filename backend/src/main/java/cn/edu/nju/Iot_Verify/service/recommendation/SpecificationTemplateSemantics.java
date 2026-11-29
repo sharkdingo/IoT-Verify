@@ -1,4 +1,4 @@
-package cn.edu.nju.Iot_Verify.component.aitool.spec;
+package cn.edu.nju.Iot_Verify.service.recommendation;
 
 /** Single model-facing authority for IoT-Verify specification template semantics. */
 public final class SpecificationTemplateSemantics {

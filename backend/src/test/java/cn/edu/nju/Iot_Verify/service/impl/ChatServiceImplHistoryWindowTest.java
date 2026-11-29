@@ -9,7 +9,7 @@ import cn.edu.nju.Iot_Verify.component.ai.AiTaskContinuationStore;
 import cn.edu.nju.Iot_Verify.component.ai.ChatConfirmationDetector;
 import cn.edu.nju.Iot_Verify.component.aitool.AiToolManager;
 import cn.edu.nju.Iot_Verify.component.aitool.AiDestructiveActionGuard;
-import cn.edu.nju.Iot_Verify.component.aitool.scenario.AiScenarioDraftStore;
+import cn.edu.nju.Iot_Verify.component.ai.state.AiScenarioDraftStore;
 import cn.edu.nju.Iot_Verify.configure.ChatExecutionConfig;
 import cn.edu.nju.Iot_Verify.dto.RequestLimits;
 import cn.edu.nju.Iot_Verify.dto.chat.ChatMessageResponseDto;
@@ -120,7 +120,7 @@ class ChatServiceImplHistoryWindowTest {
     }
 
     @Test
-    void getHistory_shouldHideInternalToolMessagesFromFrontend() {
+    void getHistory_shouldHideInternalToolRowsAndKeepTerminalReplyWithPlaceholderWording() {
         ChatSessionPo session = new ChatSessionPo();
         session.setId("s4");
         session.setUserId(1L);
@@ -144,22 +144,22 @@ class ChatServiceImplHistoryWindowTest {
 
         ChatMessagePo assistantReply = new ChatMessagePo();
         assistantReply.setRole("assistant");
-        assistantReply.setContent("Done. The light is on.");
+        assistantReply.setContent("Calling tool...");
+        assistantReply.setTurnId("turn-1");
+        assistantReply.setExecutionStatus(ChatExecutionStatus.PARTIAL);
 
         stubHistoryPage("s4", List.of(
-                userMsg, assistantToolCall, toolResult, assistantFallback, assistantReply));
+                userMsg, assistantToolCall, assistantFallback, toolResult, assistantReply));
         when(chatMapper.toChatMessageDtoList(anyList()))
-                .thenReturn(List.of(new ChatMessageResponseDto(), new ChatMessageResponseDto()));
+                .thenAnswer(invocation -> new ChatMapper().toChatMessageDtoList(invocation.getArgument(0)));
 
         List<ChatMessageResponseDto> history = service.getHistoryPage(1L, "s4", null, RequestLimits.MAX_CHAT_HISTORY_PAGE_SIZE).getMessages();
 
         assertEquals(2, history.size());
-        verify(chatMapper).toChatMessageDtoList(chatMessageListCaptor.capture());
-        List<ChatMessagePo> visible = chatMessageListCaptor.getValue();
-        assertEquals(2, visible.size());
-        assertEquals("user", visible.get(0).getRole());
-        assertEquals("assistant", visible.get(1).getRole());
-        assertTrue(visible.stream().noneMatch(m -> "tool".equalsIgnoreCase(m.getRole())));
+        assertEquals("user", history.get(0).getRole());
+        assertEquals("assistant", history.get(1).getRole());
+        assertEquals("Calling tool...", history.get(1).getContent());
+        assertEquals(ChatExecutionStatus.PARTIAL, history.get(1).getExecutionStatus());
     }
 
     @Test

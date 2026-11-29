@@ -2659,9 +2659,8 @@ class AcceptanceDemoScenarioNusmvTest {
             SmvGenerator.GenerateResult model, int responseIndex) throws Exception {
         var raw = executor.execute(model.smvFile());
         assertTrue(raw.isSuccess(), raw::getErrorMessage);
-        var aligned = cn.edu.nju.Iot_Verify.component.nusmv.SpecResultAlignment.align(raw.getSpecResults(), model.emittedSpecs());
-        assertEquals(aligned.expectedResultCount(), raw.getSpecResults().size());
-        assertEquals(0, aligned.backFilled());
+        var aligned = SpecResultAlignment.align(raw.getSpecResults(), model.emittedSpecs());
+        assertTrue(aligned.complete());
         assertTrue(aligned.aligned().stream().allMatch(NusmvExecutor.SpecCheckResult::isPassed));
         assertEquals(cn.edu.nju.Iot_Verify.dto.verification.AntecedentReachability.UNREACHABLE,
                 aligned.antecedentReachability(responseIndex, model.emittedSpecs().get(responseIndex)));
@@ -2670,15 +2669,15 @@ class AcceptanceDemoScenarioNusmvTest {
         return result.getSpecResults().stream().filter(spec -> !spec.isPassed()).count();
     }
 
-    /** NuSMV prints verdicts in its own order; the product attributes them to specifications this way. */
+    /** checkProperties verifies the raw stream and returns only user properties in emission order. */
     private Map<String, NusmvExecutor.SpecCheckResult> verdictsBySpecId(
-            NusmvExecutor.NusmvResult result, SmvGenerator.GenerateResult model) {
-        SpecResultAlignment.Alignment alignment =
-                SpecResultAlignment.align(result.getSpecResults(), model.emittedSpecs());
-        assertEquals(0, alignment.backFilled(), "Every verdict must be attributable to its specification");
+            NusmvExecutor.NusmvResult checkedProperties, SmvGenerator.GenerateResult model) {
+        List<NusmvExecutor.SpecCheckResult> properties = checkedProperties.getSpecResults();
+        assertEquals(model.emittedSpecs().size(), properties.size());
         Map<String, NusmvExecutor.SpecCheckResult> verdicts = new java.util.LinkedHashMap<>();
-        for (int i = 0; i < alignment.aligned().size(); i++) {
-            verdicts.put(model.emittedSpecs().get(i).specId(), alignment.aligned().get(i));
+        for (int i = 0; i < properties.size(); i++) {
+            assertNotNull(properties.get(i), "Every verdict must be attributable to its specification");
+            verdicts.put(model.emittedSpecs().get(i).specId(), properties.get(i));
         }
         return verdicts;
     }

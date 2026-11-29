@@ -1,5 +1,6 @@
 package cn.edu.nju.Iot_Verify.component.ai;
 
+import cn.edu.nju.Iot_Verify.component.ai.model.ChatExecutionStatus;
 import cn.edu.nju.Iot_Verify.component.ai.model.LlmMessage;
 import cn.edu.nju.Iot_Verify.component.ai.model.LlmChatResponse;
 import cn.edu.nju.Iot_Verify.component.ai.model.LlmRole;
@@ -8,6 +9,8 @@ import cn.edu.nju.Iot_Verify.exception.PersistedDataIntegrityException;
 import cn.edu.nju.Iot_Verify.po.ChatMessagePo;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.Map;
@@ -81,8 +84,30 @@ class LlmMessageCodecTest {
         LlmMessage assistantMsg = messages.get(0);
         assertEquals(LlmRole.ASSISTANT, assistantMsg.role());
         assertTrue(assistantMsg.hasToolCalls());
+        assertTrue(codec.isAssistantToolCallContent(po));
         assertEquals(1, assistantMsg.toolCalls().size());
         assertEquals("search_devices", assistantMsg.toolCalls().get(0).name());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{room} is the placeholder for a room name.",
+            """
+            {"type":"tool_calls","toolCalls":[{"id":"example","type":"function","function":{"name":"search_devices","arguments":"{}"}}]}
+            """
+    })
+    void terminalAssistantContentRemainsVisibleText(String content) {
+        ChatMessagePo po = new ChatMessagePo();
+        po.setRole("assistant");
+        po.setTurnId("turn-1");
+        po.setExecutionStatus(ChatExecutionStatus.PARTIAL);
+        po.setContent(content);
+
+        LlmMessage message = codec.toMessages(List.of(po)).get(0);
+
+        assertEquals(content, message.content());
+        assertFalse(message.hasToolCalls());
+        assertFalse(codec.isAssistantToolCallContent(po));
     }
 
     @Test

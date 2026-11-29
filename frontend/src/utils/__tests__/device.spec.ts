@@ -64,10 +64,10 @@ describe('device icon resolution', () => {
 
   it('uses bundled assets for default templates without manifest icons', () => {
     const icon = getDeviceIconUrl('Window Shade', 'closed')
-    const svg = decodeDataSvg(icon)
 
-    expect(icon).toMatch(/^data:image\/svg\+xml/)
-    expect(svg).toContain("viewBox='0 0 40 40'")
+    expect(new URL(icon, 'http://localhost').pathname).toMatch(/\/Window_Shade\/closed\.svg$/)
+    const svg = readFileSync(join(process.cwd(), 'src/assets/Window_Shade/closed.svg'), 'utf8')
+    expect(svg).toContain('viewBox="0 0 40 40"')
     expect(svg).toContain("M10 16H30")
   })
 
@@ -93,16 +93,6 @@ describe('device icon resolution', () => {
     const templates = readdirSync(directory).filter(file => file.endsWith('.json'))
     // A scan that matches nothing asserts nothing.
     expect(templates.length, 'no bundled templates were scanned').toBeGreaterThan(40)
-
-    // The icon URL cannot be compared against the file on disk: Vite inlines some of these SVGs as
-    // minified percent-encoded text (rewriting " to ') and others as raw base64, so equal artwork
-    // does not imply equal bytes. Every check below is therefore independent of that encoding — the
-    // fall-through test keys on the generated placeholder being the only artwork on a 72x72 canvas
-    // (every bundled asset is 40x40 or 48x48), which is true under both inlining forms.
-    const isGenerated = (uri: string) =>
-      decodeDataSvg(uri.startsWith('data:image/svg+xml;base64,')
-        ? `,${Buffer.from(uri.slice('data:image/svg+xml;base64,'.length), 'base64').toString('utf8')}`
-        : uri).includes('0 0 72 72')
 
     const missingArtwork: string[] = []
     const wrongArtwork: string[] = []
@@ -132,7 +122,9 @@ describe('device icon resolution', () => {
         if (!owned) missingArtwork.push(`${template}: "${state}"`)
         // 1b. Real artwork was reached at all. Without this the two identity checks below are
         //     mutually blind: a dead resolver returns a distinct generated icon per state.
-        if (isGenerated(getDeviceIconUrl(template, state))) {
+        const icon = new URL(getDeviceIconUrl(template, state), 'http://localhost')
+        const artwork = decodeURIComponent(icon.pathname)
+        if (!artwork.startsWith(`/src/assets/${folder}/`) || !artwork.endsWith('.svg')) {
           fellThrough.push(`${template}: "${state}" rendered the generated placeholder`)
         }
       }

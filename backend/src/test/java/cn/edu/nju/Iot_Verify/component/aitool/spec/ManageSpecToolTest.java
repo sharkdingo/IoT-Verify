@@ -1,7 +1,7 @@
 package cn.edu.nju.Iot_Verify.component.aitool.spec;
 
 import cn.edu.nju.Iot_Verify.component.aitool.AiDestructiveActionGuard;
-import cn.edu.nju.Iot_Verify.component.aitool.AiToolResultContract;
+import cn.edu.nju.Iot_Verify.component.ai.model.AiToolResultContract;
 import cn.edu.nju.Iot_Verify.dto.board.CollectionMutationResultDto;
 import cn.edu.nju.Iot_Verify.dto.board.BoardSemanticSnapshotDto;
 import cn.edu.nju.Iot_Verify.dto.device.DeviceNodeDto;

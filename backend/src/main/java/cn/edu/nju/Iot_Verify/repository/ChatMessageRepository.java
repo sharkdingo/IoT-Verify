@@ -75,8 +75,14 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessagePo, Long
     int deleteBySessionIdAndTurnIdAndExecutionIdAndRole(
             String sessionId, String turnId, String executionId, String role);
 
-    void deleteBySessionId(String sessionId);
-    void deleteBySessionIdIn(Collection<String> sessionIds);
+    // Whole-history removal must keep the locked account/session managed without loading message bodies.
+    @Modifying(flushAutomatically = true)
+    @Query("delete from ChatMessagePo message where message.sessionId = :sessionId")
+    void deleteBySessionId(@Param("sessionId") String sessionId);
+
+    @Modifying(flushAutomatically = true)
+    @Query("delete from ChatMessagePo message where message.sessionId in :sessionIds")
+    void deleteBySessionIdIn(@Param("sessionIds") Collection<String> sessionIds);
 
     interface LatestTerminalView {
         Long getMessageId();

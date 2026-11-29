@@ -1,4 +1,4 @@
-package cn.edu.nju.Iot_Verify.component.aitool.scenario;
+package cn.edu.nju.Iot_Verify.service.recommendation;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;

@@ -17,7 +17,7 @@ const extract = (start: string, end: string) => {
   if (first < 0 || last < 0) throw new Error(`Missing production function: ${start}`)
   return source.slice(first, last)
 }
-const handlers = extract('const saveEnvironmentVariables =', '// Portable-scene normalization/')
+const handlers = extract('const saveEnvironmentVariables =', 'type SceneCodec =')
   + extract('const handleDeviceRuntimeSave =', 'const viewDeviceDetails =')
   + extract('const readBoardWriteReceipt =', 'type AsyncTaskStatus =')
 const template = { name: 'Thermostat', manifest: { Name: 'Thermostat', InternalVariables: [

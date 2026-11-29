@@ -5,7 +5,7 @@ counterexample, and optional fix attempt. Field-level contracts live in
 [../api/verification.md](../api/verification.md); model construction lives in
 [nusmv-model.md](nusmv-model.md).
 
-Verified against code on 2026-10-22. Source:
+Verified against code on 2026-11-28. Source:
 `VerificationController`, `SimulationController`, `VerificationServiceImpl`,
 `SimulationServiceImpl`, `SmvGenerator`, `NusmvExecutor`, and `SmvTraceParser`.
 
@@ -47,9 +47,14 @@ The saved board needs at least one device and one specification. There is no `sa
 input: parsed counterexamples are persisted automatically.
 
 For response templates, generation also emits an auxiliary reachability query for the
-antecedent. `SpecResultAlignment` pairs both result kinds by expression, reserves diagnostic
-results before any property recovery, and publishes only the user properties as result rows
-and counterexamples. The diagnostics describe the same model and attack space as that run;
+antecedent. `SpecResultAlignment` matches both result kinds by the operator structure of the
+emitted expression. It accounts for NuSMV's formatting of parentheses, whitespace and signed
+integers while preserving logical grouping and identifier case. Result order is immaterial.
+An unmatched, contradictory, or missing verdict makes the run inconclusive even when the
+result count is correct. Only matched user-property verdicts can produce counterexamples.
+Historical runs retain their recorded results. Rerun a verification before relying on an older
+result whose diagnostics include `[spec-attribution-uncertain]`.
+The diagnostics describe the same model and attack space as that run;
 their meaning and incomplete-output behavior are owned by [SpecResultDto](../api/verification.md#specresultdto).
 Negated repair-search queries do not emit these diagnostics; complete candidate and baseline
 forward checks do, as required by the [repair acceptance rule](auto-fix.md#forward-verification-fixstrategyutilsforwardverify).

@@ -1,5 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import ChatMarkdown from '@/components/ChatMarkdown.vue'
 import { i18n } from '@/assets/i18n'
@@ -22,6 +24,45 @@ describe('ChatMarkdown', () => {
         removeEventListener: () => undefined
       })
     })
+  })
+
+  it('loads syntax on demand, tracks replacement text and retains TypeScript fallback', async () => {
+    const require = createRequire(import.meta.url)
+    const wasm = Uint8Array.from(readFileSync(require.resolve('shiki/onig.wasm')))
+    const fetchWasm = vi.fn(async () => new Response(wasm))
+    vi.stubGlobal('fetch', fetchWasm)
+    try {
+      const wrapper = render('Plain prose without a code fence.')
+      const highlightedText = () => {
+        const code = wrapper.find('pre.shiki code')
+        return code.exists() ? code.element.textContent : undefined
+      }
+      await flushPromises()
+      expect(fetchWasm).not.toHaveBeenCalled()
+
+      const first = 'const answer = 42'
+      await wrapper.setProps({ source: '~~~js\n' + first + '\n~~~' })
+      await expect.poll(highlightedText).toBe(first)
+      expect(wrapper.find('pre.shiki code span[style]').exists()).toBe(true)
+      expect(fetchWasm).toHaveBeenCalledTimes(1)
+
+      const replacement = 'const answer = 13'
+      await wrapper.setProps({ source: '~~~js\n' + replacement + '\n~~~' })
+      await expect.poll(highlightedText).toBe(replacement)
+
+      const fallback = 'const answer: number = 42'
+      await wrapper.setProps({ source: '~~~ts\n' + fallback + '\n~~~' })
+      await expect.poll(highlightedText).toBe(fallback)
+      const typescriptMarkup = wrapper.get('pre.shiki code').element.innerHTML
+      for (const language of ['', 'unknown-language']) {
+        await wrapper.setProps({ source: '~~~' + language + '\n' + fallback + '\n~~~' })
+        await expect.poll(highlightedText).toBe(fallback)
+        expect(wrapper.get('pre.shiki code').element.innerHTML).toBe(typescriptMarkup)
+      }
+      expect(fetchWasm).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it.each([

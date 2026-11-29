@@ -17,11 +17,9 @@ const boardInvalidation = vi.hoisted(() => ({ publishBoardInvalidation: vi.fn() 
 
 vi.mock('@/utils/boardInvalidation', () => boardInvalidation)
 
-vi.mock('@/api/chat', async importOriginal => ({
-  ...await importOriginal<typeof import('@/api/chat')>(),
-  getSessionActivity: chatApi.getSessionActivity,
-  getSessionList: chatApi.getSessionList,
-  requestSessionStop: chatApi.requestSessionStop
+vi.mock('@/api/chatSessions', async importOriginal => ({
+  ...await importOriginal<typeof import('@/api/chatSessions')>(),
+  ...chatApi
 }))
 
 const createTestRouter = (routes: RouteRecordRaw[]) =>

@@ -1,7 +1,7 @@
 package cn.edu.nju.Iot_Verify.service.recommendation;
 
 import cn.edu.nju.Iot_Verify.component.ai.PromptCompletionService;
-import cn.edu.nju.Iot_Verify.component.aitool.BoardSemanticValidator;
+import cn.edu.nju.Iot_Verify.service.board.BoardSemanticValidator;
 import cn.edu.nju.Iot_Verify.dto.board.BoardEnvironmentVariableDto;
 import cn.edu.nju.Iot_Verify.dto.board.BoardSemanticSnapshotDto;
 import cn.edu.nju.Iot_Verify.dto.device.DeviceNodeDto;

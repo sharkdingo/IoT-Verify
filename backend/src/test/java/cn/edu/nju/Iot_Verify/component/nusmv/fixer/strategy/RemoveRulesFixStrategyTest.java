@@ -60,7 +60,8 @@ class RemoveRulesFixStrategyTest {
         File tempDir = Files.createTempDirectory("smv-test").toFile();
         File smvFile = new File(tempDir, "test.smv");
         smvFile.createNewFile();
-        return new SmvGenerator.GenerateResult(smvFile, Map.of());
+        return new SmvGenerator.GenerateResult(smvFile, Map.of(), List.of(), 0, 0,
+                List.of(new SmvGenerationContext.EmittedSpec(null, "target", "CTLSPEC AG(safe)")));
     }
 
     private FixContext ctx(List<FaultRuleDto> faultRules, List<RuleDto> allRules, int maxAttempts) {
@@ -69,6 +70,10 @@ class RemoveRulesFixStrategyTest {
 
     private FixContext ctx(List<FaultRuleDto> faultRules, List<RuleDto> allRules, int maxAttempts,
                            AttackScenarioDto attackScenario) {
+        SpecificationDto target = new SpecificationDto();
+        target.setId("target");
+        target.setName("Safety requirement");
+        target.setTemplateId("1");
         return FixContext.builder()
                 .faultRules(faultRules)
                 .repairRuleIndices(faultRules == null ? List.of()
@@ -76,7 +81,7 @@ class RemoveRulesFixStrategyTest {
                 .allRules(allRules)
                 .devices(List.of())
                 .environmentVariables(List.of())
-                .specs(List.of())
+                .specs(List.of(target))
                 .deviceSmvMap(Map.of())
                 .violatedSpecIndex(0)
                 .userId(1L)
@@ -109,12 +114,7 @@ class RemoveRulesFixStrategyTest {
     void tryFix_singleFaultRule_disableFixesViolation() throws Exception {
         mockGenerateReturns(createGenResult());
 
-        SpecCheckResult passing = mock(SpecCheckResult.class);
-        when(passing.isPassed()).thenReturn(true);
-        NusmvResult nusmvResult = mock(NusmvResult.class);
-        when(nusmvResult.isSuccess()).thenReturn(true);
-        when(nusmvResult.getSpecResults()).thenReturn(List.of(passing));
-        when(nusmvExecutor.executeRepairSearch(any(File.class), anyLong())).thenReturn(nusmvResult);
+        when(nusmvExecutor.executeRepairSearch(any(File.class), anyLong())).thenReturn(targetVerdict(true));
 
         List<FaultRuleDto> faultRules = List.of(
                 FaultRuleDto.builder().ruleIndex(1).build());
@@ -138,16 +138,8 @@ class RemoveRulesFixStrategyTest {
     void tryFix_dormantRuleInRepairScopeCanJoinTheMinimalRemoval() throws Exception {
         mockGenerateReturns(createGenResult());
 
-        SpecCheckResult failing = mock(SpecCheckResult.class);
-        when(failing.isPassed()).thenReturn(false);
-        NusmvResult failedVerification = mock(NusmvResult.class);
-        when(failedVerification.isSuccess()).thenReturn(true);
-        when(failedVerification.getSpecResults()).thenReturn(List.of(failing));
-        SpecCheckResult passing = mock(SpecCheckResult.class);
-        when(passing.isPassed()).thenReturn(true);
-        NusmvResult passedVerification = mock(NusmvResult.class);
-        when(passedVerification.isSuccess()).thenReturn(true);
-        when(passedVerification.getSpecResults()).thenReturn(List.of(passing));
+        NusmvResult failedVerification = targetVerdict(false);
+        NusmvResult passedVerification = targetVerdict(true);
         when(nusmvExecutor.executeRepairSearch(any(File.class), anyLong()))
                 .thenReturn(failedVerification, failedVerification, passedVerification);
 
@@ -177,7 +169,7 @@ class RemoveRulesFixStrategyTest {
         condition.setRelation("=");
         condition.setValue("heat");
         SpecificationDto spec = new SpecificationDto();
-        spec.setId("safety");
+        spec.setId("target");
         spec.setName("Safety requirement");
         spec.setTemplateId("3");
         spec.setAConditions(List.of(condition));
@@ -247,7 +239,7 @@ class RemoveRulesFixStrategyTest {
                 .thenAnswer(invocation -> {
                     List<RuleDto> remaining = invocation.getArgument(3);
                     checked.add(IntStream.range(0, rules.size()).filter(index -> !remaining.contains(rules.get(index))).boxed().toList());
-                    return targetModel();
+                    return createGenResult();
                 });
         when(nusmvExecutor.executeRepairSearch(any(File.class), anyLong())).thenAnswer(invocation -> {
             List<Integer> removal = checked.get(checked.size() - 1);
@@ -355,12 +347,7 @@ class RemoveRulesFixStrategyTest {
     void tryFix_respectsMaxAttemptsBudget() throws Exception {
         mockGenerateReturns(createGenResult());
 
-        SpecCheckResult failing = mock(SpecCheckResult.class);
-        when(failing.isPassed()).thenReturn(false);
-        NusmvResult nusmvResult = mock(NusmvResult.class);
-        when(nusmvResult.isSuccess()).thenReturn(true);
-        when(nusmvResult.getSpecResults()).thenReturn(List.of(failing));
-        when(nusmvExecutor.executeRepairSearch(any(File.class), anyLong())).thenReturn(nusmvResult);
+        when(nusmvExecutor.executeRepairSearch(any(File.class), anyLong())).thenReturn(targetVerdict(false));
 
         // 5 fault rules → many possible combinations, but maxAttempts=3 should cap it
         List<FaultRuleDto> faultRules = List.of(
@@ -387,24 +374,19 @@ class RemoveRulesFixStrategyTest {
     void tryFix_invalidMaxAttemptsDefaultsTo20() throws Exception {
         mockGenerateReturns(createGenResult());
 
-        SpecCheckResult failing = mock(SpecCheckResult.class);
-        when(failing.isPassed()).thenReturn(false);
-        NusmvResult nusmvResult = mock(NusmvResult.class);
-        when(nusmvResult.isSuccess()).thenReturn(true);
-        when(nusmvResult.getSpecResults()).thenReturn(List.of(failing));
-        when(nusmvExecutor.executeRepairSearch(any(File.class), anyLong())).thenReturn(nusmvResult);
+        when(nusmvExecutor.executeRepairSearch(any(File.class), anyLong())).thenReturn(targetVerdict(false));
 
         List<FaultRuleDto> faultRules = List.of(FaultRuleDto.builder().ruleIndex(0).build());
         List<RuleDto> allRules = List.of(RuleDto.builder().build());
 
         // maxAttempts=0 should be corrected to 20
         FixContext context = ctx(faultRules, allRules, 0);
-        strategy.tryFix(context);
+        FixStrategy.StrategyOutcome outcome = strategy.tryFix(context);
 
         // Should still execute (defaulted to 20, but only 1 combination exists)
         verify(nusmvExecutor, times(1)).executeRepairSearch(any(File.class), anyLong());
-        assertNull(context.strategyNoResult("remove"),
-                "checking the complete one-candidate space is not budget exhaustion");
+        assertTrue(outcome.alternativesComplete());
+        assertEquals("ALL_CANDIDATES_REJECTED", context.strategyNoResult("remove").status());
     }
 
     @Test
@@ -436,7 +418,7 @@ class RemoveRulesFixStrategyTest {
 
     @Test
     void tryFix_listsEveryMinimalRemovalAndSkipsRemovalsContainingOne() throws Exception {
-        mockGenerateReturns(targetModel());
+        mockGenerateReturns(createGenResult());
         // Lexicographic order: {0} {1} {2} {3}, then the pairs not containing {0}: {1,2} {1,3} {2,3}.
         when(nusmvExecutor.executeRepairSearch(any(File.class), anyLong())).thenReturn(
                 targetVerdict(true), targetVerdict(false), targetVerdict(false), targetVerdict(false),
@@ -455,7 +437,7 @@ class RemoveRulesFixStrategyTest {
 
     @Test
     void tryFix_everyRemovalRejectedIsAProofThatRemovalCannotRepairIt() throws Exception {
-        mockGenerateReturns(targetModel());
+        mockGenerateReturns(createGenResult());
         // {0}, {1} and {0,1} all leave the target violated.
         when(nusmvExecutor.executeRepairSearch(any(File.class), anyLong())).thenReturn(targetVerdict(false));
 
@@ -470,7 +452,7 @@ class RemoveRulesFixStrategyTest {
 
     @Test
     void tryFix_attemptBudgetEndingTheSearchLeavesTheListingIncomplete() throws Exception {
-        mockGenerateReturns(targetModel());
+        mockGenerateReturns(createGenResult());
         when(nusmvExecutor.executeRepairSearch(any(File.class), anyLong())).thenReturn(targetVerdict(true));
 
         FixStrategy.StrategyOutcome outcome = strategy.tryFix(targetedCtx(distinctRules(10), 2));
@@ -482,7 +464,7 @@ class RemoveRulesFixStrategyTest {
 
     @Test
     void tryFix_finishesAnAffordableSearchBeyondTheListingLimit() throws Exception {
-        mockGenerateReturns(targetModel());
+        mockGenerateReturns(createGenResult());
         when(nusmvExecutor.executeRepairSearch(any(File.class), anyLong())).thenReturn(targetVerdict(true));
 
         FixStrategy.StrategyOutcome outcome =
@@ -523,12 +505,6 @@ class RemoveRulesFixStrategyTest {
                         .command(RuleDto.Command.builder().deviceName("d" + index).action("a").build())
                         .build())
                 .toList();
-    }
-
-    /** A forward-verification model whose one specification is the target, so its verdict is attributable. */
-    private SmvGenerator.GenerateResult targetModel() throws IOException {
-        return new SmvGenerator.GenerateResult(createGenResult().smvFile(), Map.of(), List.of(), 0, 0,
-                List.of(new SmvGenerationContext.EmittedSpec(null, "target", "CTLSPEC AG(safe)")));
     }
 
     private static NusmvResult targetVerdict(boolean passed) {

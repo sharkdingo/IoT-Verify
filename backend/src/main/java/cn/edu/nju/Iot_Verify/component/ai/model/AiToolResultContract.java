@@ -1,4 +1,4 @@
-package cn.edu.nju.Iot_Verify.component.aitool;
+package cn.edu.nju.Iot_Verify.component.ai.model;
 
 import com.fasterxml.jackson.databind.JsonNode;
 

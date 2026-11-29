@@ -15,10 +15,49 @@ history into a technical spec. The spec content itself now lives under
 
 ## [Unreleased]
 
+### 2026-11-29
+
+#### Changed
+
+- Defer chat history and stream parsing until the assistant needs it and keep verification and
+  replay payload decoders out of the shared HTTP transport's initial bundle.
+- Load the rule editor when first opened and retain its draft across panel and tab switches.
+- Index device states when comparing consecutive replay steps.
+- Load only the selected language when the application starts and fetch bundled device artwork
+  when a view displays it.
+- Load assistant code highlighting on the first code fence while keeping code readable and copyable
+  during loading.
+- Load Board settings, recommendation panels, and result details when their surfaces open.
+- Show startup progress while the first route and its language load in parallel. Keep the current
+  interface usable during a language switch and show download failures at the switch.
+- Keep Board tool controls responsive while their content loads, including cancellation and focus
+  restoration for the repair dialog. Report scene-tool download failures separately from invalid files.
+- Show streamed assistant text immediately while the Markdown renderer downloads.
+
+#### Fixed
+
+- Offer a reload when the application entry script fails to load.
+- Print path-derived CI routing reasons as text in the workflow summary.
+
 ### 2026-11-28
 
 #### Fixed
 
+- Verification associates NuSMV results with the exact checked formulas. Missing, unrelated, or
+  contradictory results leave the run inconclusive and cannot validate an automatic repair.
+- Reading the Board layout returns the default view before the first save without creating a
+  database row or taking the account write lock.
+- Changes to undo journaling, specification equivalence, or the shared background-task lifecycle
+  now run Full CI even when a pull request changes only those implementations.
+- Keep background task lists fresh while another task is being watched or dismissed, without
+  restoring stale progress or a dismissed task from an older response.
+- Notify other open tabs for the same account when an asynchronous verification, simulation, or
+  exploration submission is confirmed.
+- Preserve saved assistant replies in history and follow-up context when their text begins with
+  a brace, resembles tool-call JSON, or matches a tool placeholder.
+- Delete messages for a removed conversation or account without loading the message bodies into
+  the application.
+- Update Vue, Axios, PostCSS, and affected transitive dependencies within the supported Node range.
 - Chat keeps older-message loading and feedback tied to the current conversation visit.
   Each conversation can fetch its own older messages after a switch.
 - Chat continues monitoring the selected conversation for replies when a confirmation check from

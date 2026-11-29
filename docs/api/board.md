@@ -23,7 +23,7 @@ All endpoints are authenticated and scoped to the current user (`@CurrentUser`).
 Each account has one development board and one reusable template library: multiple
 tabs of that account view the same board. Moving a portable scene between accounts
 resolves dependencies in the target account without modifying the source account.
-Verified against code on 2026-11-27. Source:
+Verified against code on 2026-11-28. Source:
 `service/impl/BoardStorageServiceImpl.java`, `service/recommendation/`,
 `controller/BoardStorageController.java`, `dto/device/`, `dto/board/`, `dto/rule/`,
 `dto/spec/`, `dto/recommendation/`, `component/board/PortableSceneDiagnostics.java`,
@@ -933,7 +933,8 @@ inspector: PanelLayout } }`.
 `panels.control.activeSection` is one of `devices`, `templates`, `rules`, `specs`;
 `panels.inspector.activeSection` is one of `devices`, `rules`, `specs`, `environment`. The board
 stores panel collapsed state, width, active section, and canvas pan/zoom in this one
-layout document. Panel widths are normalized to `240..520`, and `canvasZoom`
+layout document. Reading before the first save returns the default layout without creating a row.
+Panel widths are normalized to `240..520`, and `canvasZoom`
 must be finite and positive, with an upper bound of `2.0`; non-positive or non-finite
 values normalize to `1.0`. Overview fitting may use a zoom below the ordinary manual
 zoom floor, and saving/reloading preserves it. There is no separate active-tabs endpoint.

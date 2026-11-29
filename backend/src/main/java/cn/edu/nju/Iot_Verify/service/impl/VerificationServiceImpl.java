@@ -1182,68 +1182,43 @@ public class VerificationServiceImpl extends AbstractAsyncTaskService<Verificati
                     .build();
         }
 
-        // Fail-closed: mark unsafe when per-spec results cannot be reliably parsed.
-        boolean parseIncomplete = false;
-
+        SpecResultAlignment.Alignment alignment = SpecResultAlignment.align(rawSpecCheckResults, effectiveSpecs);
+        boolean parseIncomplete = !alignment.complete();
         if (rawSpecCheckResults.isEmpty()) {
             checkLogs.add("Warning: could not parse per-spec results from NuSMV output");
             log.warn("No spec results parsed from NuSMV output; reporting all {} emitted specs as inconclusive", effectiveSpecs.size());
-            for (SmvGenerationContext.EmittedSpec emittedSpec : effectiveSpecs) {
+        } else if (alignment.returnedResultCount() != alignment.expectedResultCount()) {
+            checkLogs.add("Warning: spec result count mismatch (got " + alignment.returnedResultCount()
+                    + ", expected " + alignment.expectedResultCount() + ")");
+        }
+        int discardedResultCount = alignment.returnedResultCount() - alignment.matchedResultCount();
+        if (discardedResultCount > 0) {
+            checkLogs.add("Warning: " + discardedResultCount + " extra or unattributable NuSMV result(s) discarded");
+        }
+        if (alignment.reordered()) {
+            checkLogs.add("NuSMV returned specification results in a different order; results were matched by expression.");
+        }
+
+        for (int i = 0; i < effectiveSpecs.size(); i++) {
+            SmvGenerationContext.EmittedSpec emittedSpec = effectiveSpecs.get(i);
+            SpecCheckResult checkResult = alignment.aligned().get(i);
+            if (checkResult != null) {
+                appendParsedSpecResult(specResults, traces, i, checkResult, emittedSpec,
+                        userId, taskId, checkLogs, deviceSmvMap, rules, formulaPreviewContext);
+            } else {
                 specResults.add(toSpecResult(
                         emittedSpec, VerificationOutcome.INCONCLUSIVE, null, formulaPreviewContext, deviceSmvMap));
+                checkLogs.add("Spec " + describeSpec(emittedSpec, i)
+                        + " result missing or ambiguous, reported as inconclusive");
             }
-            parseIncomplete = true;
-        } else {
-            SpecResultAlignment.Alignment alignment = alignSpecResultsToEmittedSpecs(rawSpecCheckResults, effectiveSpecs, checkLogs);
-            List<SpecCheckResult> specCheckResults = alignment.aligned();
-            boolean hasMissingResult = specCheckResults.stream().anyMatch(Objects::isNull);
-
-            if (rawSpecCheckResults.size() != alignment.expectedResultCount() || hasMissingResult) {
-            // 数量不一致：结果不可信，不把未知结果误报为通过或违反。
-            log.warn("Spec count mismatch: NuSMV returned {} results but {} specs were generated. Reporting the run as inconclusive.",
-                    rawSpecCheckResults.size(), alignment.expectedResultCount());
-            checkLogs.add("Warning: spec result count mismatch (got " + rawSpecCheckResults.size()
-                    + ", expected " + alignment.expectedResultCount() + ")");
-            parseIncomplete = true;
-
-            for (int specIdx = 0; specIdx < effectiveSpecs.size(); specIdx++) {
-                SpecCheckResult scr = specCheckResults.get(specIdx);
-                SmvGenerationContext.EmittedSpec emittedSpec = effectiveSpecs.get(specIdx);
-                if (scr != null) {
-                    appendParsedSpecResult(specResults, traces, specIdx, scr, emittedSpec,
-                            userId, taskId, checkLogs, deviceSmvMap, rules,
-                            formulaPreviewContext);
-                } else {
-                    specResults.add(toSpecResult(
-                            emittedSpec, VerificationOutcome.INCONCLUSIVE, null, formulaPreviewContext, deviceSmvMap));
-                    checkLogs.add("Spec " + describeSpec(emittedSpec, specIdx)
-                            + " result missing, reported as inconclusive");
-                }
-            }
-
-            if (rawSpecCheckResults.size() > alignment.expectedResultCount()) {
-                checkLogs.add("Warning: " + (rawSpecCheckResults.size() - alignment.expectedResultCount())
-                        + " extra NuSMV result(s) discarded");
-            }
-            } else {
-                int specIdx = 0;
-                for (SpecCheckResult scr : specCheckResults) {
-                    appendParsedSpecResult(specResults, traces, specIdx, scr, effectiveSpecs.get(specIdx),
-                            userId, taskId, checkLogs, deviceSmvMap, rules,
-                            formulaPreviewContext);
-                    specIdx++;
-                }
-            }
-            for (int i = 0; i < effectiveSpecs.size(); i++) {
-                var reachability = alignment.antecedentReachability(i, effectiveSpecs.get(i));
-                specResults.get(i).setAntecedentReachability(reachability);
-                if (reachability == cn.edu.nju.Iot_Verify.dto.verification.AntecedentReachability.INCONCLUSIVE) {
-                    parseIncomplete = true;
-                    checkLogs.add("Response trigger reachability could not be established for " + describeSpec(effectiveSpecs.get(i), i));
-                } else if (reachability == cn.edu.nju.Iot_Verify.dto.verification.AntecedentReachability.UNREACHABLE) {
-                    checkLogs.add("Response trigger is unreachable for " + describeSpec(effectiveSpecs.get(i), i)
-                            + "; satisfaction does not demonstrate a response to that trigger.");
-                }
+            var reachability = alignment.antecedentReachability(i, emittedSpec);
+            specResults.get(i).setAntecedentReachability(reachability);
+            if (reachability == cn.edu.nju.Iot_Verify.dto.verification.AntecedentReachability.INCONCLUSIVE) {
+                parseIncomplete = true;
+                checkLogs.add("Response trigger reachability could not be established for " + describeSpec(emittedSpec, i));
+            } else if (reachability == cn.edu.nju.Iot_Verify.dto.verification.AntecedentReachability.UNREACHABLE) {
+                checkLogs.add("Response trigger is unreachable for " + describeSpec(emittedSpec, i)
+                        + "; satisfaction does not demonstrate a response to that trigger.");
             }
         }
 
@@ -1283,27 +1258,6 @@ public class VerificationServiceImpl extends AbstractAsyncTaskService<Verificati
                 // trace to carry it, and that run's model still has to be storable and downloadable.
                 .smvModelContent(smvModelContent)
                 .build();
-    }
-
-    private SpecResultAlignment.Alignment alignSpecResultsToEmittedSpecs(List<SpecCheckResult> rawSpecResults,
-                                                                  List<SmvGenerationContext.EmittedSpec> emittedSpecs,
-                                                                  List<String> checkLogs) {
-        SpecResultAlignment.Alignment alignment = SpecResultAlignment.align(rawSpecResults, emittedSpecs);
-        /*
-         * A back-filled result keeps `rawSpecResults.size() == effectiveSpecs.size()`, so `parseIncomplete` stays
-         * false and the run reports a definite SATISFIED/VIOLATED whose per-spec attribution was guessed — a user
-         * could then fix the rule behind the wrong specification. Silence here was the defect, so it is logged.
-         */
-        if (alignment.backFilled() > 0 && checkLogs != null) {
-            checkLogs.add("[spec-attribution-uncertain] " + alignment.backFilled()
-                    + " specification result(s) could not be matched to a submitted specification by expression "
-                    + "and were assigned by position; which specification each of those verdicts describes is "
-                    + "not certain.");
-        }
-        if (alignment.reordered() && checkLogs != null) {
-            checkLogs.add("NuSMV returned specification results in a different order; results were matched by expression.");
-        }
-        return alignment;
     }
 
     private void appendParsedSpecResult(List<SpecResultDto> specResults,

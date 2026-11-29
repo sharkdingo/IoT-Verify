@@ -53,6 +53,15 @@ test('Full CI has one push owner and the aggregate waits for its result', () => 
   assert.match(job(fast, 'fast-ci'), /node \.github\/check-ci-results\.mjs/);
 });
 
+test('routing treats path-derived summary text as data', () => {
+  const summary = job(fast, 'route').split('      - name: Summarize\n')[1];
+  assert.ok(summary, 'routing must publish its summary');
+  const [settings, run] = summary.split('        run: |\n');
+  assert.match(settings, /CI_ROUTING_REASONS: \$\{\{ steps\.decide\.outputs\.reasons \}\}/);
+  assert.doesNotMatch(run, /\$\{\{[^\n]*outputs\.reasons/);
+  assert.match(run, /printf 'Reasons: %s\\n' "\$CI_ROUTING_REASONS"/);
+});
+
 test('browser jobs consume the current workflow bundles instead of rebuilding', () => {
   for (const [text, frontend, backend, browser, prefix] of [
     [fast, 'frontend', 'backend', 'smoke', ''],

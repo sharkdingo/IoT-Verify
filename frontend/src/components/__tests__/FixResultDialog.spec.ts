@@ -4,6 +4,7 @@ import { createI18n } from 'vue-i18n'
 import { defineComponent, h, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import FixResultDialog from '../FixResultDialog.vue'
+import PendingFixDialog from '@/views/board/PendingFixDialog.vue'
 import HintTooltip from '../common/HintTooltip.vue'
 import type { FaultLocalizationResult, FixApplyResult, FixResult, FixStrategyAttemptStatus } from '@/types/fix'
 import { useAuth } from '@/stores/auth'
@@ -523,6 +524,47 @@ describe('FixResultDialog strategy workflow', () => {
       await wrapper.setProps({ visible: false })
       expect(document.activeElement).toBe(result.querySelector('[role="dialog"]'))
     } finally { result.remove() }
+  })
+
+  it('keeps the original opener across the pending and loaded repair dialogs', async () => {
+    const opener = document.createElement('button')
+    const other = document.createElement('button')
+    document.body.append(opener, other)
+    other.focus()
+    const repairVisible = ref(true)
+    const showLoadedDialog = ref(false)
+    const host = mount(defineComponent({
+      setup: () => () => repairVisible.value
+        ? showLoadedDialog.value
+          ? h(FixResultDialog, { visible: true, traceId: 7, applyOnBoard: applyImmediately,
+              getOpener: () => opener, 'onUpdate:visible': () => { repairVisible.value = false } })
+          : h(PendingFixDialog, { getOpener: () => opener, isRepairVisible: () => repairVisible.value,
+              onCancel: () => { repairVisible.value = false } })
+        : null
+    }), { attachTo: document.body, global: { plugins: [i18n] } })
+    mountedDialogs.push(host)
+    try {
+      await flush()
+      const pending = host.get('[data-testid="fix-loading-dialog"]')
+      expect(document.activeElement).toBe(pending.element)
+      await pending.trigger('keydown', { key: 'Escape' })
+      expect(host.find('[role="dialog"]').exists()).toBe(false)
+      expect(document.activeElement).toBe(opener)
+
+      repairVisible.value = true
+      await flush()
+      showLoadedDialog.value = true
+      await flush()
+      expect(openModalDepth.value).toBe(1)
+      const loaded = host.get('[data-testid="fix-result-dialog"] [role="dialog"]')
+      expect(document.activeElement).toBe(loaded.element)
+      await loaded.trigger('keydown', { key: 'Escape' })
+      expect(document.activeElement).toBe(opener)
+      expect(openModalDepth.value).toBe(0)
+    } finally {
+      opener.remove()
+      other.remove()
+    }
   })
 
   it.each(['fault', 'strategy'] as const)('updates retained %s failure copy and keeps raw diagnostics in technical details', async surface => {

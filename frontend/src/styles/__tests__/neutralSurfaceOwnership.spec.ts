@@ -187,7 +187,7 @@ describe.each(modes)('$palette $theme nested surfaces', ({ palette, theme }) => 
   })
 
   it('keeps the disabled counterexample replay label readable', () => {
-    const source = readFileSync(join(src, 'views/Board.vue'), 'utf8')
+    const source = readFileSync(join(src, 'views/board/VerificationEvidence.vue'), 'utf8')
     const at = source.indexOf('data-testid="verification-trace-replay"')
     expect(at).toBeGreaterThan(-1)
     const button = source.slice(source.lastIndexOf('<button', at), source.indexOf('</button>', at))

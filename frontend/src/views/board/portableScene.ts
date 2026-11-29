@@ -12,6 +12,8 @@ import type { DeviceTemplate } from '@/types/device'
 import type { RuleForm, RuleSourceItemType, SourceEntry } from '@/types/rule'
 import type { Specification, SpecCondition } from '@/types/spec'
 import type { ModelEnvironmentVariable } from '@/types/model'
+import { SCENE_FILE_SCHEMA, SCENE_FILE_VERSION } from '@/types/scene'
+import { requireIntegerInRange as requireInteger } from './requireIntegerInRange'
 import type {
   PortableSceneCondition,
   PortableSceneDevice,
@@ -22,10 +24,7 @@ import type {
   PortableSceneTemplate
 } from '@/types/scene'
 
-/** Identifies an exported board scene file and the shape its readers must expect. */
-export const SCENE_FILE_SCHEMA = 'iot-verify.board-scene'
-// 6: specifications require their own names; template labels cannot replace user intent.
-export const SCENE_FILE_VERSION = 6
+export { SCENE_FILE_SCHEMA, SCENE_FILE_VERSION } from '@/types/scene'
 
 /** The board-side scene model: domain objects, before serialization to a portable file. */
 export type BoardSceneModel = {
@@ -90,18 +89,8 @@ export const createSceneCodec = (t: Translate) => {
     }
   }
 
-  const formatIntegerRangeError = (field: string, min: number, max: number) =>
-    t('app.integerBetween', { field, min, max })
-
-  const requireIntegerInRange = (value: unknown, field: string, min: number, max: number): number => {
-    if (typeof value !== 'number' || !Number.isInteger(value)) {
-      throw new Error(formatIntegerRangeError(field, min, max))
-    }
-    if (value < min || value > max) {
-      throw new Error(formatIntegerRangeError(field, min, max))
-    }
-    return value
-  }
+  const requireIntegerInRange = (value: unknown, field: string, min: number, max: number) =>
+    requireInteger(value, field, min, max, t)
 
   const normalizeSceneNumber = (
     value: unknown,

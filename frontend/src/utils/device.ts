@@ -21,9 +21,11 @@ export const indexDeviceTemplates = (templates: readonly DeviceTemplate[]) => {
 
 // --- 图标与路径 ---
 
+// Ship the lookup eagerly, so state rendering can select synchronously without embedding
+// every device's artwork in the JavaScript shared by the landing page and canvas.
 const deviceIconModules = import.meta.glob('../assets/*/*.svg', {
     eager: true,
-    query: '?url',
+    query: '?url&no-inline',
     import: 'default'
 }) as Record<string, string>
 

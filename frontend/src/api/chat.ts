@@ -6,8 +6,6 @@ import type {
     ChatHistoryPage,
     PersistedChatMessage,
     ChatPendingConfirmation,
-    ChatSession,
-    ChatSessionActivity,
     StreamCommand,
     StreamProgress,
     StreamTerminal
@@ -15,20 +13,18 @@ import type {
 import {
     ASSISTANT_ACTIONS,
     CHAT_CONFIRMATION_KINDS,
-    CHAT_EXECUTION_STATUSES,
     CHAT_MESSAGE_ROLES,
     CLAIM_REVIEW_OUTCOMES,
     CLAIM_REVIEW_REASONS,
     EXECUTION_GUARD_OUTCOMES,
     STREAM_PROGRESS_STAGES_WITHOUT_OUTCOME,
+    isChatExecutionStatus,
     isStreamRefreshTarget,
     TOOL_RESULT_OUTCOMES
 } from '@/types/chat'
 import { useAuth } from '@/stores/auth'
 import { redirectToLogin } from '@/router/loginRedirect'
 import i18n from '@/assets/i18n'
-
-export const CHAT_ACTIVITY_TIMEOUT_MS = 2500
 
 export type ChatStreamErrorKind =
     | 'HTTP_ERROR'
@@ -75,7 +71,6 @@ const isOptionalNonNegativeInteger = (value: unknown) =>
   value === undefined || value === null
     || (Number.isSafeInteger(value) && Number(value) >= 0);
 
-const CHAT_EXECUTION_STATUS_NAMES = new Set<unknown>(CHAT_EXECUTION_STATUSES);
 const CHAT_CONFIRMATION_KIND_NAMES = new Set<unknown>(CHAT_CONFIRMATION_KINDS);
 const CHAT_ROLE_NAMES = new Set<unknown>(CHAT_MESSAGE_ROLES);
 const PROGRESS_STAGES_WITHOUT_OUTCOME = new Set<unknown>(STREAM_PROGRESS_STAGES_WITHOUT_OUTCOME);
@@ -187,7 +182,7 @@ const validateStreamTerminal = (value: unknown, expectedTurnId: string): StreamT
       || Object.keys(value).length !== 2
       || typeof value.turnId !== 'string'
       || value.turnId !== expectedTurnId
-      || !CHAT_EXECUTION_STATUS_NAMES.has(value.executionStatus)) {
+      || !isChatExecutionStatus(value.executionStatus)) {
     throw new Error('Chat stream terminal is incomplete');
   }
   return value as unknown as StreamTerminal;
@@ -216,7 +211,7 @@ const validateChatHistoryMessages = (
       throw new Error(`Chat history message ${index} is incomplete`);
     }
     const status = candidate.executionStatus;
-    if (status !== undefined && status !== null && !CHAT_EXECUTION_STATUS_NAMES.has(status)) {
+    if (status !== undefined && status !== null && !isChatExecutionStatus(status)) {
       throw new Error(`Chat history message ${index} has an unknown execution status`);
     }
     if (status === 'COMPLETED' && !hasCompletedToolEvidence(candidate.executionTrace)) {
@@ -225,54 +220,6 @@ const validateChatHistoryMessages = (
   });
   return value as PersistedChatMessage[];
 };
-
-/**
- * Validates one session row.
- *
- * `active` locks input only when this is the selected conversation, while any active row keeps the
- * shared Board protected and drives background-completion polling. A missing flag would read as
- * `undefined` → falsy → idle, hiding work and unlocking the Board while the server is still writing.
- * So an incomplete row is an error, not a default.
- */
-const validateChatSession = (value: unknown, context: string): ChatSession => {
-  const session = value as Partial<ChatSession> | null;
-  if (!session
-      || typeof session.id !== 'string' || !session.id
-      || typeof session.userId !== 'number' || !Number.isFinite(session.userId)
-      // `title` is nullable on the DTO, and an omitted field carries the same information as an
-      // explicit null — rejecting only the absent form would throw away the whole session list over
-      // one untitled row.
-      || (session.title !== null && session.title !== undefined && typeof session.title !== 'string')
-      || typeof session.updatedAt !== 'string'
-      || typeof session.active !== 'boolean'
-      || (session.latestTerminalMessageId !== null
-        && (typeof session.latestTerminalMessageId !== 'number'
-          || !Number.isSafeInteger(session.latestTerminalMessageId)
-          || session.latestTerminalMessageId <= 0))
-      || (session.latestExecutionStatus !== null
-        && !CHAT_EXECUTION_STATUS_NAMES.has(session.latestExecutionStatus))
-      || typeof session.hasUnreadUpdate !== 'boolean'
-      || ((session.latestTerminalMessageId == null) !== (session.latestExecutionStatus == null))
-      || (session.hasUnreadUpdate && session.latestTerminalMessageId == null)) {
-    throw new Error(`${context} is incomplete`);
-  }
-  return session as ChatSession;
-}
-
-export const getSessionList = async (): Promise<ChatSession[]> => {
-  const response = await api.get<any>('/chat/sessions');
-  const sessions = unpack<unknown>(response);
-  if (!Array.isArray(sessions)) {
-    throw new Error('Chat session list response is incomplete');
-  }
-  return sessions.map((session, index) =>
-    validateChatSession(session, `Chat session list row ${index}`));
-}
-
-export const createSession = async (signal?: AbortSignal): Promise<ChatSession> => {
-  const response = await api.post<any>('/chat/sessions', null, { signal });
-  return validateChatSession(unpack<unknown>(response), 'Created chat session');
-}
 
 export const getSessionHistory = async (
     sessionId: string,
@@ -304,53 +251,6 @@ export const getSessionHistory = async (
     nextBeforeId: nextBeforeId as number | null,
     hasMore: raw.hasMore
   };
-}
-
-export const markSessionTerminalSeen = async (
-    sessionId: string,
-    terminalMessageId: number
-): Promise<void> => {
-  if (!Number.isSafeInteger(terminalMessageId) || terminalMessageId <= 0) {
-    throw new Error('Terminal message id must be a positive safe integer');
-  }
-  await api.post(
-    `/chat/sessions/${encodeURIComponent(sessionId)}/seen`,
-    { terminalMessageId }
-  );
-}
-
-export const requestSessionStop = async (
-    sessionId: string,
-    turnId?: string,
-    authToken?: string | null
-): Promise<void> => {
-  await api.post(
-    `/chat/sessions/${sessionId}/stop`,
-    { turnId: turnId?.trim() || null },
-    {
-      timeout: CHAT_ACTIVITY_TIMEOUT_MS,
-      ...(authToken ? { headers: { Authorization: `Bearer ${authToken}` } } : {})
-    }
-  );
-}
-
-export const deleteSession = async (sessionId: string): Promise<void> => {
-  await api.delete(`/chat/sessions/${sessionId}`);
-}
-
-export const getSessionActivity = async (
-    sessionId: string,
-    options: { timeoutMs?: number; signal?: AbortSignal } = {}
-): Promise<ChatSessionActivity> => {
-  const response = await api.get<any>(`/chat/sessions/${sessionId}/activity`, {
-    timeout: options.timeoutMs ?? CHAT_ACTIVITY_TIMEOUT_MS,
-    signal: options.signal
-  });
-  const activity = unpack<ChatSessionActivity>(response);
-  if (!activity || activity.sessionId !== sessionId || typeof activity.active !== 'boolean') {
-    throw new Error('Chat session activity response is incomplete');
-  }
-  return activity;
 }
 
 export const getPendingConfirmation = async (

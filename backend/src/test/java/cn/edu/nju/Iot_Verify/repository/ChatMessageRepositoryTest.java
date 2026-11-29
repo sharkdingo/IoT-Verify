@@ -3,8 +3,12 @@ package cn.edu.nju.Iot_Verify.repository;
 import cn.edu.nju.Iot_Verify.component.ai.model.ChatExecutionStatus;
 import cn.edu.nju.Iot_Verify.po.ChatMessagePo;
 import cn.edu.nju.Iot_Verify.po.ChatSessionPo;
+import jakarta.persistence.EntityManager;
+import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -40,6 +44,9 @@ class ChatMessageRepositoryTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private EntityManager entityManager;
 
     // The Propagation.NOT_SUPPORTED test below COMMITs its rows instead of rolling back, and all
     // @DataJpaTest classes share one cached H2 context. Clear committed rows after every test so
@@ -97,6 +104,41 @@ class ChatMessageRepositoryTest {
                 "session-4", "turn-1", "execution-1", "assistant"));
         assertTrue(messageRepository.existsBySessionIdAndTurnIdAndExecutionIdAndRole(
                 "session-4", "turn-2", "execution-2", "user"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void sessionMessageDeletionLeavesOtherSessionsAndDoesNotLoadMessageBodies(boolean multipleSessions) {
+        messageRepository.saveAndFlush(message("session-delete-first", "turn-1", "user", "execution-1"));
+        messageRepository.saveAndFlush(message("session-delete-first", "turn-1", "assistant", "execution-1"));
+        messageRepository.saveAndFlush(message("session-delete-second", "turn-2", "user", "execution-2"));
+        messageRepository.saveAndFlush(message("session-keep", "turn-3", "user", "execution-3"));
+        entityManager.clear();
+
+        ChatSessionPo retainedSession = new ChatSessionPo();
+        retainedSession.setId("session-keep");
+        retainedSession.setUserId(7L);
+        retainedSession = sessionRepository.saveAndFlush(retainedSession);
+
+        var statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        boolean statisticsEnabled = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            long loadsBefore = statistics.getEntityLoadCount();
+            if (multipleSessions) {
+                messageRepository.deleteBySessionIdIn(List.of("session-delete-first", "session-delete-second"));
+            } else {
+                messageRepository.deleteBySessionId("session-delete-first");
+            }
+            assertEquals(loadsBefore, statistics.getEntityLoadCount());
+        } finally {
+            statistics.setStatisticsEnabled(statisticsEnabled);
+        }
+
+        assertEquals(0, messageRepository.countBySessionId("session-delete-first"));
+        assertEquals(multipleSessions ? 0 : 1, messageRepository.countBySessionId("session-delete-second"));
+        assertEquals(1, messageRepository.countBySessionId("session-keep"));
+        assertTrue(entityManager.contains(retainedSession));
     }
 
     @Test

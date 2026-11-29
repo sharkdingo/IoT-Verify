@@ -8,6 +8,7 @@ import cn.edu.nju.Iot_Verify.exception.BaseException;
 import cn.edu.nju.Iot_Verify.exception.ServiceUnavailableException;
 import cn.edu.nju.Iot_Verify.security.UserContextHolder;
 import cn.edu.nju.Iot_Verify.service.recommendation.RecommendationFailure;
+import cn.edu.nju.Iot_Verify.service.recommendation.ScenarioObjectiveTargets;
 import cn.edu.nju.Iot_Verify.service.recommendation.ScenarioRecommendationService;
 import cn.edu.nju.Iot_Verify.util.FunctionParameterSchema;
 import com.fasterxml.jackson.databind.JsonNode;

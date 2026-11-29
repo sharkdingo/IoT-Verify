@@ -101,6 +101,8 @@ jobs:
 
       - name: Summarize
         shell: bash
+        env:
+          CI_ROUTING_REASONS: ${{ steps.decide.outputs.reasons }}
         run: |
           {
             echo "### CI routing"
@@ -112,7 +114,7 @@ jobs:
             echo "| E2E smoke | ${{ steps.decide.outputs.fast }} |"
             echo "| reusable Full CI | ${{ steps.decide.outputs.full }} |"
             echo
-            echo "Reasons: ${{ steps.decide.outputs.reasons }}"
+            printf 'Reasons: %s\n' "$CI_ROUTING_REASONS"
           } >> "$GITHUB_STEP_SUMMARY"
 
   frontend:

@@ -80,8 +80,8 @@ The browser blocks requests from the frontend origin.
 Checklist:
 
 - Confirm `nusmv.path` (`NUSMV_PATH`) points to the correct NuSMV executable.
-- Confirm the version is NuSMV 2.6 or 2.7 and **not nuXmv** (incompatible): `NuSMV -version`. The
-  trace parser depends on that range's English output format.
+- Check the executable's banner using the [NuSMV installation check](../getting-started/installation.md#nusmv).
+  The trace parser depends on the supported releases' English output format.
 - On Linux running a Windows NuSMV build, set `nusmv.command-prefix` (`NUSMV_PREFIX=wine`) so the executable is launched through Wine.
 - Review the specific error in `checkLogs` and, for async tasks, `errorMessage`.
 

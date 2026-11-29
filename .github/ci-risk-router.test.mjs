@@ -179,7 +179,12 @@ test('the two admission gates are high risk, and ordinary service classes are no
 for (const [file, why] of [
   ['service/impl/ManifestConditionValidation.java', 'shared board and verification admission gate'],
   ['service/impl/BoardTemplateImpact.java', 'board template change protection'],
+  ['service/board/BoardEditJournal.java', 'board validation and atomic edit history'],
+  ['service/board/BoardSemanticValidator.java', 'board validation and atomic edit history'],
   ['util/RuleSemanticSignature.java', 'board rule admission semantics'],
+  ['util/SpecificationSemanticSignature.java', 'board specification admission semantics'],
+  ['service/impl/LocalTaskExecution.java', 'background task lifecycle'],
+  ['service/impl/TaskLeaseMaintenance.java', 'background task lifecycle'],
 ]) {
   test(`changing only ${file} runs Full CI`, () => {
     const path = `backend/src/main/java/cn/edu/nju/Iot_Verify/${file}`;

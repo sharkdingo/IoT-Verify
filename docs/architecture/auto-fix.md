@@ -12,7 +12,7 @@ repaired rules back to the board (see [Applying a suggestion](#applying-a-sugges
 API contract (`fault-rules`, `fix`, `fix/apply`) → [../api/verification.md](../api/verification.md).
 Spec formulas → [spec-templates.md](spec-templates.md).
 
-Verified against code on 2026-11-25. Source: `component/nusmv/fixer/` — `RuleFixer`,
+Verified against code on 2026-11-28. Source: `component/nusmv/fixer/` — `RuleFixer`,
 `localize/{FaultLocalizer, RuleInfluenceScope}`, `strategy/{ParameterAdjustStrategy, ConditionAdjustStrategy,
 RemoveRulesFixStrategy, FixAlternatives, CommandEffects, FixStrategyUtils, FixStrategyApplier}`, `BoardSemanticFingerprint`,
 `parameterize/{ParameterExtractor, CounterexampleInitialStateConstraints}`;
@@ -469,8 +469,8 @@ earlier. A complete search that listed nothing is therefore `ALL_CANDIDATES_REJE
 Every candidate fix — a modified rule set — is turned back into an SMV model and
 re-checked against **all** specs before it is accepted. A candidate that would change the
 fixed attack scenario is rejected. If generation disables any rule or skips any specification
-(`FAILED_MODEL_GENERATION`), or NuSMV emits or returns a different number of results
-(`FAILED_SOLVER_EXECUTION`), nothing was checked, so the candidate is left unjudged: it is
+(`FAILED_MODEL_GENERATION`), or NuSMV fails to return a complete set of attributable verdicts
+(`FAILED_SOLVER_EXECUTION`), the evidence is insufficient, so the candidate is left unjudged: it is
 neither listed nor counted as rejected, and the listing cannot be
 [complete](#listing-alternatives-fixalternatives) while it is uncovered.
 
@@ -496,11 +496,12 @@ occur. Use prohibition templates `3`/`7` when eliminating a dangerous condition 
 requirement; they have no response trigger to preserve. An all-true candidate cannot bypass
 this check. Missing candidate or baseline reachability evidence leaves it inconclusive.
 
-The comparison applies only when every verdict is attributable to a specification id: NuSMV
-results are matched to emitted specifications by expression. With any positional guess, blank,
-placeholder, or duplicate id, an unidentifiable target, or a failed baseline check, the candidate
-is left unjudged rather than rejected. Boards without response templates may retain the
-order-independent all-properties-true shortcut. A failed baseline is not retried and adds a diagnostic saying so. Two
+The comparison applies only when every verdict is attributable to a specification id. Forward
+verification uses the same [expression matching](verification-flow.md#pipeline) as Board verification.
+A missing verdict or a blank, placeholder or duplicate id leaves the candidate unjudged. A complete
+set of passing verdicts for a Board without response templates can certify the repair directly.
+Other candidates remain unjudged if the target cannot be identified or the baseline check fails.
+A failed baseline adds a diagnostic and is retained for the rest of the request. Two
 baseline outcomes are not failures and are not kept: a capacity refusal, which is retried, and a
 run cut off by the deadline or a cancellation, which is reported through the strategy's
 `TIMED_OUT` status and which a later strategy's time may still complete.

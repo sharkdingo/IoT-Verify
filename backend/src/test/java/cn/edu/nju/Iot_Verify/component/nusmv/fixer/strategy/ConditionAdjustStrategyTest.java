@@ -72,7 +72,8 @@ class ConditionAdjustStrategyTest {
         File tempDir = Files.createTempDirectory("smv-test").toFile();
         File smvFile = new File(tempDir, "test.smv");
         smvFile.createNewFile();
-        return new SmvGenerator.GenerateResult(smvFile, Map.of());
+        return new SmvGenerator.GenerateResult(smvFile, Map.of(), List.of(), 0, 0,
+                List.of(new EmittedSpec(null, "s1", "CTLSPEC AG(safe)")));
     }
 
     private FixContext ctx(List<FaultRuleDto> faultRules, List<RuleDto> allRules,
@@ -403,11 +404,7 @@ class ConditionAdjustStrategyTest {
                 any(SmvGenerator.TempModelContext.class), anyMap(), anyList()))
                 .thenReturn(verifyGenResult);
 
-        SpecCheckResult allPass = mock(SpecCheckResult.class);
-        when(allPass.isPassed()).thenReturn(true);
-        NusmvResult verifyResult = mock(NusmvResult.class);
-        when(verifyResult.isSuccess()).thenReturn(true);
-        when(verifyResult.getSpecResults()).thenReturn(List.of(allPass));
+        NusmvResult verifyResult = forward(null);
 
         when(nusmvExecutor.executeRepairSearch(any(File.class), anyLong()))
                 .thenReturn(negatedResult)
@@ -856,7 +853,7 @@ class ConditionAdjustStrategyTest {
                 anyLong(), anyList(), anyList(), anyList(), anyList(),
                 any(), anyBoolean(), any(SmvGenerator.GeneratePurpose.class),
                 any(SmvGenerator.TempModelContext.class), anyMap(), probesCaptor.capture()))
-                .thenAnswer(invocation -> forwardGenResult());
+                .thenAnswer(invocation -> createGenResult());
         NusmvResult pass = NusmvResult.success("", List.of(new SpecCheckResult("AG safe", true, null)));
         // Removing temperature>30 still violates: humidity>60 is false where the rule would have acted,
         // so every assignment that keeps humidity>60 leaves the rule idle there too.
@@ -892,7 +889,7 @@ class ConditionAdjustStrategyTest {
                 anyLong(), anyList(), anyList(), anyList(), anyList(),
                 any(), anyBoolean(), any(SmvGenerator.GeneratePurpose.class),
                 any(SmvGenerator.TempModelContext.class), anyMap(), anyList()))
-                .thenAnswer(invocation -> forwardGenResult());
+                .thenAnswer(invocation -> createGenResult());
         // The rule's command could never start on the violating path, whatever its conditions are.
         when(nusmvExecutor.executeRepairSearch(any(File.class), anyLong())).thenReturn(
                 witness("FALSE", "TRUE"), forward(probeTrace("TRUE", "FALSE", "FALSE", "FALSE")));
@@ -904,12 +901,6 @@ class ConditionAdjustStrategyTest {
         assertTrue(outcome.alternativesComplete(), "the rejection's path refutes every assignment");
         assertEquals("ALL_CANDIDATES_REJECTED", context.strategyNoResult("condition").status());
         verify(nusmvExecutor, times(2)).executeRepairSearch(any(File.class), anyLong());
-    }
-
-    /** A forward-verification model whose one specification is the violated target {@code s1}. */
-    private SmvGenerator.GenerateResult forwardGenResult() throws IOException {
-        return new SmvGenerator.GenerateResult(createGenResult().smvFile(), Map.of(), List.of(), 0, 0,
-                List.of(new EmittedSpec(null, "s1", "CTLSPEC AG(safe)")));
     }
 
     /** A forward-verification verdict on {@code s1}: a {@code null} trace means it passes. */

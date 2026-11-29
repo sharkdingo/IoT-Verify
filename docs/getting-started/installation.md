@@ -19,7 +19,7 @@ This guide covers a local development setup of the IoT-Verify platform (Vue 3 fr
 
 ### NuSMV
 
-Download NuSMV from the [NuSMV official site](http://nusmv.fbk.eu/). You need a 2.6 or 2.7 release; nuXmv will not work.
+Download a 2.6 or 2.7 release from the [official NuSMV downloads page](https://nusmv.fbk.eu/downloads.html).
 
 Typical install paths (used to set `NUSMV_PATH`):
 
@@ -28,11 +28,19 @@ Typical install paths (used to set `NUSMV_PATH`):
 - Linux: `/usr/local/bin/NuSMV`
 - macOS: `/usr/local/bin/NuSMV`
 
-Verify the install resolves:
+Confirm that the executable starts and its banner reports NuSMV 2.6 or 2.7. In Bash, run
 
 ```bash
-NuSMV -version   # should report 2.6 or 2.7 (not nuXmv)
+printf 'quit\n' | NuSMV -int
 ```
+
+In PowerShell, run
+
+```powershell
+'quit' | NuSMV.exe -int
+```
+
+Use the executable's full path if it is outside your `PATH`.
 
 ### AI features
 

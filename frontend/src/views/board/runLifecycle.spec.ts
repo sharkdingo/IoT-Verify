@@ -15,6 +15,7 @@ import { createPagedRequestCoordinator } from '@/utils/pagedRequestCoordinator'
 import { classifyTrackedFuzzRunError, FUZZ_INLINE_RESULT_RECOVERY_MAX_FAILURES } from './fuzzingRecovery'
 import { chooseRunPresentation, foregroundRunBlock, type BoardWorkflowPanel } from './runPresentation'
 import { isSameBoardRunTarget } from './runDeepLink'
+import { useBoardTaskInbox } from './useBoardTaskInbox'
 import { countResponseTriggerWarnings, getVerificationOutcome } from './verificationResult'
 
 const board = readFileSync(join(process.cwd(), 'src/views/Board.vue'), 'utf8')
@@ -82,6 +83,7 @@ const bindCancellation = (suffix: string, ports: Record<string, any>) => {
 const bindRun = (name: string, ports: Record<string, any>) => {
   ports.boardAuthScopeEpoch ??= 0
   ports.currentAuthUserId ??= ref(1)
+  ports.publishBoardInvalidation ??= vi.fn()
   ports.isCurrentBoardAuthScope ??= (epoch: number) => epoch === ports.boardAuthScopeEpoch && !ports.boardLifecycleDisposed
   ports.captureBoardRunOwner = bind('captureBoardRunOwner', ports)
   ports.openModalDepth ??= ref(0)
@@ -490,18 +492,14 @@ describe('run navigation leaves playback', () => {
     const ports: Record<string, any> = {
       appliedDeepLinkTarget: null, deepLinkTarget: ref(target), captureBoardRunOwner: () => () => true,
       historyDetailRequests: createPagedRequestCoordinator(),
-      activePlayback: ref({ kind: 'counterexample' }),
-      stopPlayback: vi.fn(), resetPlaybackViewport: vi.fn(),
+      closePlayback: vi.fn(),
       clearRunDeepLink: vi.fn(), closeResultSurfaces: vi.fn(), loadDeepLinkTarget: vi.fn(),
       pendingHistoryRunTarget: null
     }
-    for (const name of ['closePlayback', 'applyDeepLinkTarget']) {
-      ports[name] = bind(name, ports)
-    }
+    ports.applyDeepLinkTarget = bind('applyDeepLinkTarget', ports)
     await ports.applyDeepLinkTarget(target)
-    expect(ports.activePlayback.value).toBeNull()
-    expect(ports.stopPlayback).toHaveBeenCalledOnce()
-    expect(ports.resetPlaybackViewport).toHaveBeenCalledOnce()
+    expect(ports.closePlayback).toHaveBeenCalledOnce()
+    expect(ports.closePlayback.mock.invocationCallOrder[0]).toBeLessThan(ports.loadDeepLinkTarget.mock.invocationCallOrder[0])
     expect(ports.clearRunDeepLink).not.toHaveBeenCalled()
     expect(ports.appliedDeepLinkTarget).toEqual(target)
     expect(ports.loadDeepLinkTarget).toHaveBeenCalledWith(target, expect.any(Function), undefined)
@@ -986,6 +984,7 @@ describe('exploration launch', () => {
     expect(ports.trackFuzzTask).not.toHaveBeenCalled()
     expect(ports.upsertFuzzingTaskSummary).not.toHaveBeenCalled()
     expect(ports.pollAsyncFuzzing).not.toHaveBeenCalled()
+    expect(ports.publishBoardInvalidation).not.toHaveBeenCalled()
   })
 
   it('tracks the exploration ID from an unknown dispatch without submitting again or inventing a task row', async () => {
@@ -1002,6 +1001,7 @@ describe('exploration launch', () => {
     expect(ports.asyncFuzzingTask.value).toMatchObject({ taskId: 17, statusKey: 'app.taskDispatchChecking' })
     expect(ports.upsertFuzzingTaskSummary).not.toHaveBeenCalled()
     expect(ports.trackFuzzTask).toHaveBeenCalledExactlyOnceWith(17)
+    expect(ports.publishBoardInvalidation).not.toHaveBeenCalled()
     expect(await run()).toBe(false)
     expect(ports.fuzzingApi.startAsync).toHaveBeenCalledOnce()
 
@@ -1119,6 +1119,7 @@ describe('simulation completion during another replay', () => {
     const ports = {
       isSimulating: flag(), synchronousVerificationRunning: flag(), isSceneReplacementInProgress: flag(),
       boardAuthScopeEpoch: 3, currentAuthUserId: ref<number | null>(1),
+      publishBoardInvalidation: vi.fn(),
       isCurrentBoardAuthScope: (epoch: number) => owner.current && epoch === 3,
       waitForPendingBoardMutations: vi.fn().mockResolvedValue(undefined), ensureBoardDataReady: () => true,
       nodes: ref([{}]), rules: ref([]), assertRulesHaveTriggers: () => true,
@@ -1184,7 +1185,7 @@ describe('simulation completion during another replay', () => {
     expect(state.ports.presentRunFailure).not.toHaveBeenCalled()
   })
 
-  it('submits a single async simulation after the board mutation queue settles', async () => {
+  it('publishes one accepted async simulation to the account task inbox after the board mutation queue settles', async () => {
     const state = context('SAVED', true)
     const boardEdit = deferred()
     state.ports.waitForPendingBoardMutations.mockReturnValue(boardEdit.promise)
@@ -1192,11 +1193,14 @@ describe('simulation completion during another replay', () => {
     const duplicate = state.start()
     await flushPromises()
     expect(state.ports.simulationApi.simulateAsync).not.toHaveBeenCalled()
+    expect(state.ports.publishBoardInvalidation).not.toHaveBeenCalled()
     boardEdit.resolve()
     await flushPromises()
+    expect(state.ports.publishBoardInvalidation).toHaveBeenCalledExactlyOnceWith(1, 'manual', 'tasks')
     state.pending.resolve(state.result)
     await Promise.all([first, duplicate])
     expect(state.ports.simulationApi.simulateAsync).toHaveBeenCalledOnce()
+    expect(state.ports.publishBoardInvalidation).toHaveBeenCalledOnce()
   })
 
   it.each(['closed', 'replay', 'progress'] as const)('delivers a watched simulation from %s presentation', async surface => {
@@ -1578,7 +1582,7 @@ describe('verification completion', () => {
     const ports: Record<string, any> = Object.assign(state.ports, {
       boardLifecycleDisposed: false, verificationTasks: ref([{ id: 17, status: 'RUNNING' }]),
       closeHistoryPanel: vi.fn(), loadTaskInbox: vi.fn(), notifyTaskCancellationResult: vi.fn(),
-      activeHistoryLayer: ref('tasks'), invalidateTaskInboxRequests: vi.fn(),
+      activeHistoryLayer: ref('tasks'),
       presentUnconfirmedTaskCancellation: vi.fn(), isPermanentPollError: () => false,
       taskProgressStatusKey: (_stage: unknown, status: string) => status === 'CANCELLED'
         ? 'app.taskStatusCancelled' : 'app.taskStatusRunning',
@@ -1586,8 +1590,13 @@ describe('verification completion', () => {
     })
     ports.boardApi.getTask.mockReturnValue(statusRead.promise)
     ports.boardApi.cancelTask = vi.fn().mockReturnValue(cancelResponse.promise)
-    ports.upsertTaskSummary = bind('upsertTaskSummary', ports)
-    ports.upsertVerificationTaskSummary = bind('upsertVerificationTaskSummary', ports)
+    const scope = effectScope()
+    const inbox = scope.run(() => useBoardTaskInbox({
+      watchedTaskId: () => 17, reconcileExploration: async () => {}, needsBackgroundRefresh: () => false
+    }))!
+    inbox.upsertVerification({ id: 17, status: 'RUNNING' })
+    ports.verificationTasks = inbox.verification
+    ports.upsertVerificationTaskSummary = inbox.upsertVerification
     ports.pollAsyncVerification = bind('pollAsyncVerification', ports)
     const watching = bindRun('watchVerificationTask', ports)(17)
     const cancelling = bindCancellation('Verification', ports)()
@@ -1612,14 +1621,20 @@ describe('verification completion', () => {
     expect(ports.notifyTaskCancellationResult).not.toHaveBeenCalled()
     expect(ports.presentUnconfirmedTaskCancellation).not.toHaveBeenCalled()
     expect(ports.asyncVerificationTask.value.statusKey).toBe('app.taskStatusCancelled')
+    scope.stop()
   })
 
   it('ends a watch with a neutral notice when the task was removed before status was read', async () => {
     const state = context('SAVED', true)
+    const scope = effectScope()
+    const inbox = scope.run(() => useBoardTaskInbox({
+      watchedTaskId: () => 17, reconcileExploration: async () => {}, needsBackgroundRefresh: () => false
+    }))!
+    inbox.upsertVerification({ id: 17, status: 'RUNNING' })
     const ports: Record<string, any> = Object.assign(state.ports, {
-      verificationTasks: ref([{ id: 17, status: 'RUNNING' }]),
+      verificationTasks: inbox.verification, removeTaskSummary: inbox.remove,
       closeHistoryPanel: vi.fn(), loadTaskInbox: vi.fn(), boardLifecycleDisposed: false,
-      isPermanentPollError: () => true, invalidateTaskInboxRequests: vi.fn()
+      isPermanentPollError: () => true
     })
     ports.boardApi.getTask.mockRejectedValue({ response: { status: 404 } })
     ports.pollAsyncVerification = bind('pollAsyncVerification', ports)
@@ -1629,6 +1644,7 @@ describe('verification completion', () => {
     expect(ports.notifyInfo).toHaveBeenCalledExactlyOnceWith('app.taskNoLongerAvailable')
     expect(ports.verificationTasks.value).toEqual([])
     expect(ports.isVerifying.value).toBe(false)
+    scope.stop()
   })
 
   it('keeps a synchronous verdict in history after the user closes its progress panel', async () => {

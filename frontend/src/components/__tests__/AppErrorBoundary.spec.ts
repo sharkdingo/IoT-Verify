@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import AppErrorBoundary from '../AppErrorBoundary.vue'
+import { defineBoardSurface } from '../defineBoardSurface'
 import { i18n as appI18n } from '@/assets/i18n'
 
 const i18n = createI18n({
@@ -23,6 +24,27 @@ const i18n = createI18n({
 })
 
 describe('AppErrorBoundary', () => {
+  it('keeps the workspace visible when an optional Board module cannot download', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    let rejectModule!: (error: Error) => void
+    const module = new Promise<never>((_, reject) => { rejectModule = reject })
+    const OptionalBoardSurface = defineBoardSurface(() => module)
+    const wrapper = mount(AppErrorBoundary, {
+      global: { plugins: [appI18n] },
+      slots: { default: () => [h('button', 'Other workspace action'), h(OptionalBoardSurface)] }
+    })
+    try {
+      expect(wrapper.get('[role="status"]').text()).toContain(appI18n.global.t('app.loadingBoardSurface'))
+      rejectModule(new Error('Offline panel module'))
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toContain(appI18n.global.t('app.boardSurfaceLoadFailed'))
+      expect(wrapper.get('button').text()).toBe('Other workspace action')
+      expect(wrapper.find('[data-testid="app-error-fallback"]').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it.each(['en', 'zh-CN'] as const)('offers document reload for a captured lazy-panel failure in %s', async locale => {
     const previousLocale = appI18n.global.locale.value
     appI18n.global.locale.value = locale

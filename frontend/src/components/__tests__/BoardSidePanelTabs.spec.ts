@@ -52,9 +52,12 @@ describe('board side panel tab semantics', () => {
     try {
       const creation = wrapper.get<HTMLDetailsElement>('[data-testid="rule-creation-card"]')
       expect(creation.element.open).toBe(false)
+      const editorSelector = '[data-testid="control-section-rules"] [data-testid="rule-builder"]'
+      expect(wrapper.find(editorSelector).exists()).toBe(false)
       creation.element.open = true
       await creation.trigger('toggle')
-      const editor = wrapper.get('[data-testid="control-section-rules"] [data-testid="rule-builder"]')
+      await vi.dynamicImportSettled()
+      const editor = wrapper.get(editorSelector)
       expect(editor.isVisible()).toBe(true)
       expect(wrapper.find('[aria-modal="true"]').exists()).toBe(false)
       const name = editor.get('#rule-builder-name')

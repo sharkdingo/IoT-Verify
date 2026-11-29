@@ -34,7 +34,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.function.ToLongFunction;
 import java.util.stream.Collectors;
@@ -133,12 +132,7 @@ public final class FormalCheckTestSupport {
         var result = executor.execute(model.smvFile());
         assertTrue(result.isSuccess(), result::getErrorMessage);
         var alignment = SpecResultAlignment.align(result.getSpecResults(), model.emittedSpecs());
-        assertEquals(alignment.expectedResultCount(), result.getSpecResults().size());
-        assertEquals(0, alignment.backFilled());
-        assertTrue(alignment.aligned().stream().noneMatch(Objects::isNull));
-        for (int i = 0; i < model.emittedSpecs().size(); i++) {
-            if (model.emittedSpecs().get(i).antecedentExpression() != null) assertNotNull(alignment.antecedents().get(i));
-        }
+        assertTrue(alignment.complete(), "Every property and diagnostic needs an attributable verdict");
         return NusmvExecutor.NusmvResult.success(result.getOutput(), alignment.aligned());
     }
 

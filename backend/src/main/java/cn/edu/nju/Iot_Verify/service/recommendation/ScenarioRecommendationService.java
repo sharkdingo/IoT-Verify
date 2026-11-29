@@ -1,18 +1,12 @@
 package cn.edu.nju.Iot_Verify.service.recommendation;
 
 import cn.edu.nju.Iot_Verify.component.ai.PromptCompletionService;
-import cn.edu.nju.Iot_Verify.component.aitool.scenario.AiScenarioDraftStore;
-import cn.edu.nju.Iot_Verify.component.aitool.scenario.ScenarioObjectiveTargets;
-import cn.edu.nju.Iot_Verify.component.aitool.scenario.ScenarioVerificationReadiness;
+import cn.edu.nju.Iot_Verify.component.ai.state.AiScenarioDraftStore;
 import cn.edu.nju.Iot_Verify.dto.recommendation.ScenarioRecommendationRequestDto;
 import cn.edu.nju.Iot_Verify.dto.recommendation.ScenarioRecommendationResponseDto;
 import cn.edu.nju.Iot_Verify.exception.BadRequestException;
 import cn.edu.nju.Iot_Verify.exception.ValidationException;
-import cn.edu.nju.Iot_Verify.component.aitool.BoardSemanticValidator;
-import cn.edu.nju.Iot_Verify.component.aitool.RecommendationAdjustmentItem;
-import cn.edu.nju.Iot_Verify.component.aitool.RecommendationCapabilityView;
-import cn.edu.nju.Iot_Verify.component.aitool.RecommendationFilterItem;
-import cn.edu.nju.Iot_Verify.component.aitool.spec.SpecificationTemplateSemantics;
+import cn.edu.nju.Iot_Verify.service.board.BoardSemanticValidator;
 import cn.edu.nju.Iot_Verify.component.board.PortableSceneFormat;
 import cn.edu.nju.Iot_Verify.component.nusmv.generator.SmvRelationUtils;
 import cn.edu.nju.Iot_Verify.configure.ChatExecutionConfig;

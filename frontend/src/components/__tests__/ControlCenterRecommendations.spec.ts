@@ -46,7 +46,7 @@ describe('recommendations beside their creation form', () => {
     ['devices', 'device', 'Device suggestions'],
     ['rules', 'rule', 'Rule suggestions'],
     ['specs', 'spec', 'Requirement suggestions']
-  ])('groups %s creation and recommendations as sibling disclosures', (section, kind, text) => {
+  ])('groups %s creation and recommendations as sibling disclosures', async (section, kind, text) => {
     const wrapper = create(section!)
     try {
       const panel = wrapper.get(`[data-testid="control-section-${section}"]`)
@@ -55,8 +55,11 @@ describe('recommendations beside their creation form', () => {
       expect(recommendation.element.parentElement).toBe(panel.element)
       expect(recommendation.find('summary').exists()).toBe(true)
       expect(recommendation.attributes('open')).toBeUndefined()
-      expect(recommendation.text()).toContain(text)
       expect(panel.element.querySelectorAll(':scope > details')).toHaveLength(2)
+      expect(recommendation.text()).not.toContain(text)
+      ;(recommendation.element as HTMLDetailsElement).open = true
+      await recommendation.trigger('toggle')
+      expect(recommendation.text()).toContain(text)
     } finally { wrapper.unmount() }
   })
 

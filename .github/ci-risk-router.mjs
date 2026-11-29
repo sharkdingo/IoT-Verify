@@ -58,8 +58,13 @@ const HIGH_RISK = [
     why: 'shared board and verification admission gate' },
   { pattern: /^backend\/src\/main\/java\/.*\/service\/impl\/BoardTemplateImpact\.java$/,
     why: 'board template change protection' },
+  { pattern: /^backend\/src\/main\/java\/.*\/service\/board\//, why: 'board validation and atomic edit history' },
   { pattern: /^backend\/src\/main\/java\/.*\/util\/RuleSemanticSignature\.java$/,
     why: 'board rule admission semantics' },
+  { pattern: /^backend\/src\/main\/java\/.*\/util\/SpecificationSemanticSignature\.java$/,
+    why: 'board specification admission semantics' },
+  { pattern: /^backend\/src\/main\/java\/.*\/service\/impl\/(?:AbstractAsyncTaskService|LocalTaskExecution|TaskLease(?:Maintenance|Renewal))\.java$/,
+    why: 'background task lifecycle' },
   // Model inputs, not documentation: these scenes are read by real-NuSMV regressions and the generator
   // is their only source. They previously reached full validation through the unclassified fail-safe,
   // which gave the right tier for the wrong reason and would have gone quiet if the fallback changed.

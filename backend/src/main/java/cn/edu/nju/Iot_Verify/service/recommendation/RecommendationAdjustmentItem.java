@@ -1,4 +1,4 @@
-package cn.edu.nju.Iot_Verify.component.aitool;
+package cn.edu.nju.Iot_Verify.service.recommendation;
 
 import java.util.LinkedHashMap;
 import java.util.Map;

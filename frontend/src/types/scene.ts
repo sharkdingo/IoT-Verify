@@ -3,6 +3,11 @@ import type { NodePrivacyState, NodeVariableState } from './node'
 import type { RuleSourceItemType } from './rule'
 import type { SpecPropertyScope, SpecTargetType, SpecTemplateId, SpecVariableSource } from './spec'
 
+/** Identifies an exported Board scene file and the shape its readers must expect. */
+export const SCENE_FILE_SCHEMA = 'iot-verify.board-scene'
+// 6: specifications require their own names; template labels cannot replace user intent.
+export const SCENE_FILE_VERSION = 6
+
 export interface PortableSceneTemplate {
   name: string
   manifest: DeviceManifest
@@ -66,8 +71,8 @@ export interface PortableSceneSpecification {
 }
 
 export interface PortableSceneFile {
-  schema: 'iot-verify.board-scene'
-  version: 6
+  schema: typeof SCENE_FILE_SCHEMA
+  version: typeof SCENE_FILE_VERSION
   templates: PortableSceneTemplate[]
   devices: PortableSceneDevice[]
   environmentVariables: PortableSceneEnvironmentVariable[]

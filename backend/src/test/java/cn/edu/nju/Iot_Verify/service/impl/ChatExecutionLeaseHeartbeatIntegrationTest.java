@@ -7,7 +7,7 @@ import cn.edu.nju.Iot_Verify.component.ai.LlmChatService;
 import cn.edu.nju.Iot_Verify.component.ai.LlmMessageCodec;
 import cn.edu.nju.Iot_Verify.component.aitool.AiDestructiveActionGuard;
 import cn.edu.nju.Iot_Verify.component.aitool.AiToolManager;
-import cn.edu.nju.Iot_Verify.component.aitool.scenario.AiScenarioDraftStore;
+import cn.edu.nju.Iot_Verify.component.ai.state.AiScenarioDraftStore;
 import cn.edu.nju.Iot_Verify.configure.ChatExecutionConfig;
 import cn.edu.nju.Iot_Verify.po.ChatSessionPo;
 import cn.edu.nju.Iot_Verify.po.UserPo;

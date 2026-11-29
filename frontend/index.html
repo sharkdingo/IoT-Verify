@@ -9,10 +9,44 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- Matches the product name used everywhere else; "iot-verify" appeared only here. -->
     <title>IoT-Verify</title>
-
+    <style>
+      body { margin: 0; }
+      #app-startup {
+        min-height: 100vh;
+        box-sizing: border-box;
+        display: grid;
+        place-items: center;
+        padding: 1.5rem;
+        color-scheme: light dark;
+        color: var(--text, CanvasText);
+        background: var(--surface, Canvas);
+        font: 1rem/1.5 system-ui, sans-serif;
+        text-align: center;
+      }
+      #app-startup strong { font-size: 1.25rem; }
+      #app-startup p { margin: .5rem 0 0; }
+      #app-startup button { margin-top: 1rem; min-height: 44px; padding: .5rem 1rem; }
+      #app-startup button[hidden] { display: none; }
+    </style>
+    <script src="/startup.js" defer></script>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <section id="app-startup">
+        <div>
+          <strong>IoT-Verify</strong>
+          <p id="app-startup-message" role="status">
+            <span lang="zh-CN">正在加载…</span><span aria-hidden="true"> · </span><span lang="en">Loading…</span>
+          </p>
+          <p id="app-entry-error" role="alert" hidden>
+            <span lang="zh-CN">无法加载 IoT-Verify。</span><span aria-hidden="true"> · </span><span lang="en">Could not load IoT-Verify.</span>
+          </p>
+          <button id="app-startup-reload" type="button" class="board-action-secondary" hidden>
+            <span lang="zh-CN">重新加载页面</span><span aria-hidden="true"> · </span><span lang="en">Reload page</span>
+          </button>
+        </div>
+      </section>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

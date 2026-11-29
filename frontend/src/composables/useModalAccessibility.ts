@@ -35,7 +35,7 @@ export const useModalAccessibility = (
   isOpen: Ref<boolean>,
   close: () => void,
   fallbackFocus?: (opener: HTMLElement | null) => HTMLElement | null,
-  options: { trapFocus?: boolean; shouldRestoreFocus?: () => boolean } = {}
+  options: { trapFocus?: boolean; shouldRestoreFocus?: () => boolean; getOpener?: () => HTMLElement | null } = {}
 ) => {
   const dialogRef = ref<HTMLElement | null>(null)
   let previousActiveElement: HTMLElement | null = null
@@ -146,7 +146,7 @@ export const useModalAccessibility = (
 
   // Capture before the originating panel is removed by the same render that opens this surface.
   watch(isOpen, open => {
-    if (open) previousActiveElement = document.activeElement as HTMLElement | null
+    if (open) previousActiveElement = options.getOpener?.() ?? document.activeElement as HTMLElement | null
   }, { flush: 'sync', immediate: true })
 
   watch(isOpen, open => {

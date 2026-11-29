@@ -419,7 +419,8 @@ class VerificationServiceImplBuildResultTest {
                 .filter(Objects::nonNull)
                 .filter(s -> (s.getAConditions() != null && !s.getAConditions().isEmpty()) ||
                              (s.getIfConditions() != null && !s.getIfConditions().isEmpty()))
-                .map(s -> new SmvGenerationContext.EmittedSpec(s, s.getId(), ""))
+                .map(s -> new SmvGenerationContext.EmittedSpec(
+                        s, s.getId(), "CTLSPEC AG(" + s.getId().replace('-', '_') + ")"))
                 .toList();
     }
 
@@ -468,7 +469,7 @@ class VerificationServiceImplBuildResultTest {
 
         assertEquals(VerificationOutcome.INCONCLUSIVE, dto.getOutcome());
         assertEquals(1, dto.getSpecResults().size());
-        assertSpecResult(dto.getSpecResults().get(0), "s1", VerificationOutcome.INCONCLUSIVE, "");
+        assertSpecResult(dto.getSpecResults().get(0), "s1", VerificationOutcome.INCONCLUSIVE, "CTLSPEC AG(s1)");
         assertEquals("1", dto.getSpecResults().get(0).getTemplateId());
         assertEquals("Safety requirement", dto.getSpecResults().get(0).getSpecificationLabel());
         assertEquals("CTL", dto.getSpecResults().get(0).getFormulaKind());
@@ -486,7 +487,7 @@ class VerificationServiceImplBuildResultTest {
         SpecificationDto spec2 = makeEffectiveSpec("s2");
 
         // NuSMV only returned 1 result for 2 specs
-        SpecCheckResult scr = new SpecCheckResult("expr1", true, null);
+        SpecCheckResult scr = new SpecCheckResult("AG s1", true, null);
         NusmvResult result = NusmvResult.success("output", List.of(scr));
 
         List<String> logs = new ArrayList<>();
@@ -495,8 +496,8 @@ class VerificationServiceImplBuildResultTest {
 
         assertEquals(VerificationOutcome.INCONCLUSIVE, dto.getOutcome());
         assertEquals(2, dto.getSpecResults().size());
-        assertSpecResult(dto.getSpecResults().get(0), "s1", VerificationOutcome.SATISFIED, "expr1");
-        assertSpecResult(dto.getSpecResults().get(1), "s2", VerificationOutcome.INCONCLUSIVE, "");
+        assertSpecResult(dto.getSpecResults().get(0), "s1", VerificationOutcome.SATISFIED, "AG s1");
+        assertSpecResult(dto.getSpecResults().get(1), "s2", VerificationOutcome.INCONCLUSIVE, "CTLSPEC AG(s2)");
         assertTrue(logs.stream().anyMatch(l -> l.contains("mismatch")));
         assertTrue(logs.stream().anyMatch(l -> l.contains("missing")));
         assertTrue(logs.stream().anyMatch(l -> l.contains("incomplete or unreliable")));
@@ -509,8 +510,8 @@ class VerificationServiceImplBuildResultTest {
         SpecificationDto spec1 = makeEffectiveSpec("s1");
 
         // NuSMV returned 2 results for 1 spec
-        SpecCheckResult scr1 = new SpecCheckResult("expr1", true, null);
-        SpecCheckResult scr2 = new SpecCheckResult("expr2", false, null);
+        SpecCheckResult scr1 = new SpecCheckResult("AG s1", true, null);
+        SpecCheckResult scr2 = new SpecCheckResult("AG s2", false, null);
         NusmvResult result = NusmvResult.success("output", List.of(scr1, scr2));
 
         List<String> logs = new ArrayList<>();
@@ -529,7 +530,7 @@ class VerificationServiceImplBuildResultTest {
     @Test
     void exactMatch_allPass_returnsSatisfied() throws Exception {
         SpecificationDto spec1 = makeEffectiveSpec("s1");
-        SpecCheckResult scr = new SpecCheckResult("expr1", true, null);
+        SpecCheckResult scr = new SpecCheckResult("AG s1", true, null);
         NusmvResult result = NusmvResult.success("output", List.of(scr));
 
         List<String> logs = new ArrayList<>();
@@ -539,7 +540,27 @@ class VerificationServiceImplBuildResultTest {
         assertEquals(VerificationOutcome.SATISFIED, dto.getOutcome());
         assertTrue(dto.isModelComplete());
         assertEquals(1, dto.getSpecResults().size());
-        assertSpecResult(dto.getSpecResults().get(0), "s1", VerificationOutcome.SATISFIED, "expr1");
+        assertSpecResult(dto.getSpecResults().get(0), "s1", VerificationOutcome.SATISFIED, "AG s1");
+    }
+
+    @Test
+    void matchingResultCountDoesNotAttachAnUnrelatedCounterexample() throws Exception {
+        SpecificationDto known = makeEffectiveSpec("known");
+        SpecificationDto unknown = makeEffectiveSpec("unknown");
+        NusmvResult result = NusmvResult.success("output", List.of(
+                new SpecCheckResult("AG known", true, null),
+                new SpecCheckResult("AG unrelated", false, "unrelated trace")));
+
+        VerificationResultDto dto = invoke(result, List.of(), List.of(known, unknown), new ArrayList<>(), List.of(
+                new SmvGenerationContext.EmittedSpec(known, "known", "CTLSPEC AG(known)"),
+                new SmvGenerationContext.EmittedSpec(unknown, "unknown", "CTLSPEC AG(unknown)")));
+
+        assertEquals(VerificationOutcome.INCONCLUSIVE, dto.getOutcome());
+        assertFalse(dto.isModelComplete());
+        assertEquals(VerificationOutcome.SATISFIED, dto.getSpecResults().get(0).getOutcome());
+        assertEquals(VerificationOutcome.INCONCLUSIVE, dto.getSpecResults().get(1).getOutcome());
+        assertTrue(dto.getTraces().isEmpty());
+        verify(smvTraceParser, never()).parseCounterexampleStates(eq("unrelated trace"), anyMap(), anyList());
     }
 
     @Test
@@ -563,7 +584,7 @@ class VerificationServiceImplBuildResultTest {
         device.setDeviceLabel("Hall sensor");
         device.setModelTokenSource(ModelTokenSource.BUNDLED);
         device.setModes(List.of("MachineState"));
-        NusmvResult result = NusmvResult.success("output", List.of(new SpecCheckResult("expr1", true, null)));
+        NusmvResult result = NusmvResult.success("output", List.of(new SpecCheckResult("AG captured_spec", true, null)));
         VerificationResultDto dto = (VerificationResultDto) buildVerificationResult.invoke(
                 service, result, singleDevice(), List.of(), List.of(spec), 1L, null, new ArrayList<>(),
                 Map.of("testdevice", device), Map.of(), emittedSpecsFor(List.of(spec)), List.of(), 0, 0, null);
@@ -1145,7 +1166,7 @@ class VerificationServiceImplBuildResultTest {
         doReturn(generateResult(smv, List.of(spec))).when(smvGenerator).generateWithResolvedDeviceModel(
                 anyLong(), anyList(), anyList(), anyList(), anyList(), any(), anyBoolean(), any(), any(), anyMap());
         when(nusmvExecutor.execute(any(File.class)))
-                .thenReturn(NusmvResult.success("output", List.of(new SpecCheckResult("expr", true, null))));
+                .thenReturn(NusmvResult.success("output", List.of(new SpecCheckResult("AG s1", true, null))));
         when(taskRepository.startTaskIfStillPending(
                 anyLong(), any(), any(LocalDateTime.class), anyInt(), anyString(), any(),
                 anyString(), any(LocalDateTime.class), any(LocalDateTime.class))).thenReturn(1);
@@ -1253,7 +1274,7 @@ class VerificationServiceImplBuildResultTest {
         }
         if (stage == TaskProgressStage.PARSING_RESULTS) {
             when(nusmvExecutor.execute(any(File.class))).thenReturn(
-                    NusmvResult.success("output", List.of(new SpecCheckResult("expr", false, "trace"))));
+                    NusmvResult.success("output", List.of(new SpecCheckResult("AG s1", false, "trace"))));
         }
 
         assertEquals(203L, capturingService.submitVerification(1L,
@@ -1347,7 +1368,7 @@ class VerificationServiceImplBuildResultTest {
                 .thenAnswer(invocation -> {
                     requestWrittenBeforeRun.set(new File(smv.getParentFile(), "request.json").isFile());
                     resultWrittenBeforeRun.set(new File(smv.getParentFile(), "result.json").exists());
-                    return NusmvResult.success("output", List.of(new SpecCheckResult("expr", true, null)));
+                    return NusmvResult.success("output", List.of(new SpecCheckResult("AG s1", true, null)));
                 });
 
         prepareRunningTask(7L);
@@ -1391,7 +1412,7 @@ class VerificationServiceImplBuildResultTest {
         when(nusmvExecutor.execute(any(File.class))).thenAnswer(invocation -> {
             assertTrue(service.requestLocalExecutionStop(72L));
             Thread.interrupted();
-            return NusmvResult.success("output", List.of(new SpecCheckResult("expr", false, "trace")));
+            return NusmvResult.success("output", List.of(new SpecCheckResult("AG s1", false, "trace")));
         });
 
         service.submitVerification(1L, makeRequest(
@@ -1458,8 +1479,8 @@ class VerificationServiceImplBuildResultTest {
         var board = boardDataConverter.getModelInputSnapshot(1L);
         stubResolvedGeneration(smvGenerator).thenReturn(generateResult(smv, List.of(first, second)));
         when(nusmvExecutor.execute(any(File.class))).thenReturn(NusmvResult.success("output", List.of(
-                new SpecCheckResult("first", false, "first trace"),
-                new SpecCheckResult("second", false, "second trace"))));
+                new SpecCheckResult("AG first_spec", false, "first trace"),
+                new SpecCheckResult("AG second_spec", false, "second trace"))));
         when(smvTraceParser.parseCounterexampleStates(anyString(), anyMap(), anyList()))
                 .thenReturn(List.of(TraceStateDto.builder().stateIndex(1).devices(List.of()).build()));
 
@@ -1493,7 +1514,7 @@ class VerificationServiceImplBuildResultTest {
 
         stubResolvedGeneration(smvGenerator).thenReturn(generateResult(smv, List.of(spec)));
         when(nusmvExecutor.execute(any(File.class)))
-                .thenReturn(NusmvResult.success("output", List.of(new SpecCheckResult("expr", true, null))));
+                .thenReturn(NusmvResult.success("output", List.of(new SpecCheckResult("AG privacy_spec", true, null))));
 
         VerificationResultDto result = service.verify(
                 1L, makeRequest(singleDevice(), List.of(), List.of(spec), false, 0, false));
@@ -1513,7 +1534,7 @@ class VerificationServiceImplBuildResultTest {
         SpecificationDto spec = makeEffectiveSpec("history-spec");
         stubResolvedGeneration(smvGenerator).thenReturn(generateResult(smv, List.of(spec)));
         when(nusmvExecutor.execute(any(File.class)))
-                .thenReturn(NusmvResult.success("output", List.of(new SpecCheckResult("expr", true, null))));
+                .thenReturn(NusmvResult.success("output", List.of(new SpecCheckResult("AG history_spec", true, null))));
 
         VerificationResultDto result = service.verify(
                 1L, makeRequest(singleDevice(), List.of(), List.of(spec), false, 0, false));
@@ -1547,7 +1568,7 @@ class VerificationServiceImplBuildResultTest {
         SpecificationDto spec = makeEffectiveSpec("history-save-failure-spec");
         stubResolvedGeneration(smvGenerator).thenReturn(generateResult(smv, List.of(spec)));
         when(nusmvExecutor.execute(any(File.class)))
-                .thenReturn(NusmvResult.success("output", List.of(new SpecCheckResult("expr", true, null))));
+                .thenReturn(NusmvResult.success("output", List.of(new SpecCheckResult("AG history_save_failure_spec", true, null))));
         when(taskRepository.save(any(VerificationTaskPo.class)))
                 .thenThrow(new RuntimeException("database unavailable"));
 
@@ -1573,7 +1594,7 @@ class VerificationServiceImplBuildResultTest {
         SpecificationDto spec = makeEffectiveSpec("history-commit-failure-spec");
         stubResolvedGeneration(smvGenerator).thenReturn(generateResult(smv, List.of(spec)));
         when(nusmvExecutor.execute(any(File.class))).thenReturn(NusmvResult.success("output", List.of(
-                new SpecCheckResult("expr", false, "counterexample"))));
+                new SpecCheckResult("AG history_commit_failure_spec", false, "counterexample"))));
         when(smvTraceParser.parseCounterexampleStates(eq("counterexample"), anyMap(), anyList()))
                 .thenReturn(List.of(TraceStateDto.builder().stateIndex(1).devices(List.of()).build()));
         when(specificationMapper.toJson(spec)).thenReturn("{\"id\":\"history-commit-failure-spec\"}");
@@ -1612,7 +1633,7 @@ class VerificationServiceImplBuildResultTest {
         SpecificationDto spec = makeEffectiveSpec("ownership-fence-spec");
         stubResolvedGeneration(smvGenerator).thenReturn(generateResult(smv, List.of(spec)));
         when(nusmvExecutor.execute(any(File.class)))
-                .thenReturn(NusmvResult.success("output", List.of(new SpecCheckResult("expr", true, null))));
+                .thenReturn(NusmvResult.success("output", List.of(new SpecCheckResult("AG ownership_fence_spec", true, null))));
         ServiceUnavailableException ownershipLost =
                 new ServiceUnavailableException("formal operation ownership changed");
         doThrow(ownershipLost).when(formalOperationAdmission).registerCurrentLeaseCommitFence();
@@ -1936,7 +1957,7 @@ class VerificationServiceImplBuildResultTest {
         File smv = createTempModelFile(modelRunTempDir);
         stubResolvedGeneration(smvGenerator).thenReturn(generateResult(smv, List.of(makeEffectiveSpec("s1"))));
         when(nusmvExecutor.execute(any(File.class)))
-                .thenReturn(NusmvResult.success("output", List.of(new SpecCheckResult("expr", false, null))));
+                .thenReturn(NusmvResult.success("output", List.of(new SpecCheckResult("AG s1", false, null))));
 
         prepareRunningTask(9L);
         service.submitVerification(

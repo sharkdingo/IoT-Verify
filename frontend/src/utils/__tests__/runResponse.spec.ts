@@ -13,12 +13,12 @@ import {
   validateSimulationTask,
   validateSimulationTrace,
   validateSimulationTraceSummary,
-  validateTaskCancellationResult,
   validateVerificationRun,
   validateVerificationRunSummary,
   validateVerificationTask,
   validateVerificationResult
 } from '../runResponse'
+import { validateTaskCancellationResult } from '../taskCancellationResponse'
 
 vi.mock('../../api/http', () => ({ default: { get: vi.fn() } }))
 

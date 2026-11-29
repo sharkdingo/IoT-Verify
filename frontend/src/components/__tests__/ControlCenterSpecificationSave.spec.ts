@@ -37,6 +37,7 @@ describe('ControlCenter specification save', () => {
       props: { activeSection: 'specs', nodes: [{ id: 'device-1', label: 'Device 1', templateName: 'Light' }] },
       global: { plugins: [i18n] }
     })
+    await vi.dynamicImportSettled()
     try {
       const vm = wrapper.vm as any
       await wrapper.get('[data-testid="spec-name"]').setValue('Keep the light on')
@@ -85,6 +86,7 @@ describe('ControlCenter specification save', () => {
       props: { activeSection: 'specs', nodes: [{ id: 'device-1', label: 'Device 1', templateName: 'Temperature Sensor' }] },
       global: { plugins: [i18n] }
     })
+    await vi.dynamicImportSettled()
     try {
       const vm = wrapper.vm as any
       await wrapper.get('[data-testid="spec-name"]').setValue('Keep the light on')
@@ -136,6 +138,7 @@ describe('ControlCenter specification save', () => {
       props: { activeSection: 'specs', nodes: [{ id: 'device-1', label: 'Device 1', templateName: 'Light' }] },
       global: { plugins: [i18n] }
     })
+    await vi.dynamicImportSettled()
     try {
       const vm = wrapper.vm as any
       await wrapper.get('[data-testid="spec-name"]').setValue('Keep the light on')
@@ -168,6 +171,7 @@ describe('ControlCenter specification save', () => {
       },
       global: { plugins: [i18n] }
     })
+    await vi.dynamicImportSettled()
     const vm = wrapper.vm as any
     await wrapper.get('[data-testid="spec-name"]').setValue('Keep the light on')
     await wrapper.get('[data-testid="spec-template-select"]').setValue('1')
@@ -215,6 +219,7 @@ describe('ControlCenter specification save', () => {
       },
       global: { plugins: [i18n] }
     })
+    await vi.dynamicImportSettled()
     const vm = wrapper.vm as any
     await wrapper.get('[data-testid="spec-name"]').setValue('Keep the light on')
     await wrapper.get('[data-testid="spec-template-select"]').setValue('1')
@@ -260,6 +265,7 @@ describe('ControlCenter specification save', () => {
       },
       global: { plugins: [i18n] }
     })
+    await vi.dynamicImportSettled()
 
     // Template 1 (always, `AG(A)`) is CTL; template 6 (persistence, `G(IF -> F G(THEN))`) is the
     // only LTL one. Both are asserted so a constant would fail rather than half-pass.

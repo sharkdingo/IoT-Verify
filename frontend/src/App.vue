@@ -13,7 +13,7 @@ import {
 } from "@/types/chat";
 import { useChatStore } from "@/stores/chat";
 import { useAuth } from "@/stores/auth";
-import { getSessionActivity, getSessionList, requestSessionStop } from "@/api/chat";
+import { getSessionActivity, getSessionList, requestSessionStop } from "@/api/chatSessions";
 import { publishBoardInvalidation } from "@/utils/boardInvalidation";
 import { captureSessionObservations, observeSessionChanges, waitForChatSessionIdle } from "@/utils/chatSessionObservations";
 import AppErrorBoundary from "./components/AppErrorBoundary.vue";
@@ -26,11 +26,14 @@ import {
   type AssistantRefreshEffects
 } from "@/views/board/assistantRefresh";
 
+const props = defineProps<{ startupNavigationError?: unknown }>();
 const route = useRoute();
 const router = useRouter();
 const { locale } = useI18n({ useScope: "global" });
 const elementPlusLocale = computed(() => locale.value === "zh-CN" ? zhCn : en);
-const initialNavigationError = ref<unknown>(null);
+const initialNavigationError = ref<unknown>(
+  route.matched.length === 0 ? props.startupNavigationError ?? null : null
+);
 // Lazy route loading happens outside the rendered subtree. Before a first route exists,
 // there is no local view that can own its failed navigation and offer recovery.
 const removeInitialNavigationErrorHandler = router.onError(error => {

@@ -13,13 +13,6 @@ import actualI18n from '@/assets/i18n'
 const board = readFileSync(join(process.cwd(), 'src/views/Board.vue'), 'utf8')
 const descriptor = parse(board).descriptor
 const source = ts.createSourceFile('Board.ts', descriptor.scriptSetup!.content, ts.ScriptTarget.Latest, true)
-const elements: ElementNode[] = []
-const visit = (node: TemplateChildNode) => {
-  if (node.type !== 1) return
-  elements.push(node)
-  node.children.forEach(visit)
-}
-descriptor.template!.ast!.children.forEach(visit)
 const attribute = (node: ElementNode, name: string, value: string) => node.props.some(prop =>
   prop.type === 6 && prop.name === name && prop.value?.content === value)
 
@@ -52,12 +45,19 @@ const setup = (kind: 'verification' | 'simulation', mode: string, locale: string
       ports[name] = new Function('ports', `with (ports) { ${javascript}; return ${name} }`)(ports)
     }
   }
+  const controlsFile = kind === 'verification' ? 'VerificationRunControls.vue' : 'SimulationRunControls.vue'
+  const controls = parse(readFileSync(join(__dirname, controlsFile), 'utf8')).descriptor
+  const elements: ElementNode[] = []
+  const visit = (node: TemplateChildNode) => {
+    if (node.type !== 1) return
+    elements.push(node)
+    node.children.forEach(visit)
+  }
+  controls.template!.ast!.children.forEach(visit)
   const unavailable = elements.find(node => attribute(node, 'data-testid', `${kind}-attack-unavailable`))!
   const attackOptions = elements.find(node => node.props.some(prop => prop.type === 7 && prop.name === 'if'
     && prop.exp?.type === 4 && prop.exp.content === `${kind}Form.isAttack && hasModeledAttackEffect`))!
-  const panel = elements.find(node => attribute(node, 'data-testid', `${kind}-panel`))!
-  const footer = panel.children.find(node => node.type === 1
-    && attribute(node, 'class', 'board-run-panel__footer'))!
+  const footer = elements.find(node => attribute(node, 'class', 'board-run-panel__footer'))!
   const render = new Function('Vue', compile(`<section>${unavailable.loc.source}${attackOptions.loc.source}${footer.loc.source}</section>`,
     { mode: 'function', prefixIdentifiers: true }).code)(Vue)
   const wrapper = mount({ setup: () => ports, render }, { global: { stubs: { InfoTooltip: true } } })

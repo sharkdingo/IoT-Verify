@@ -8,14 +8,16 @@ const currentDirectory = dirname(fileURLToPath(import.meta.url))
 const boardSource = readFileSync(resolve(currentDirectory, 'Board.vue'), 'utf8')
 
 describe('Board surface accessibility contracts', () => {
-  it('keeps the automatic-fix request owner mounted while its dialog is hidden', () => {
-    const fixDialogStart = boardSource.indexOf('<FixResultDialog')
+  it('mounts the automatic-fix request owner on first selection and retains it while hidden', () => {
+    const fixDialogStart = boardSource.lastIndexOf('<component', boardSource.indexOf(':is="FixResultDialog"'))
     const fixDialog = boardSource.slice(fixDialogStart, boardSource.indexOf('/>', fixDialogStart) + 2)
 
     expect(fixDialogStart).toBeGreaterThan(-1)
     expect(fixDialog).toContain('ref="fixResultDialogRef"')
     expect(fixDialog).toContain(':visible="showFixDialog"')
-    expect(fixDialog).not.toContain('v-if=')
+    expect(fixDialog).toContain('v-if="FixResultDialog && fixTraceId !== null"')
+    expect(fixDialog).toContain(':get-opener="getFixDialogOpener"')
+    expect(boardSource.match(/fixTraceId\.value\s*=/g)).toHaveLength(1)
 
     const openFixStart = boardSource.indexOf('const openFixDialog =')
     const openFixDialog = boardSource.slice(

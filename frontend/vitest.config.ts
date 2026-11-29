@@ -12,6 +12,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    setupFiles: ['src/assets/__tests__/loadTestLocales.ts'],
     /**
      * Cap the worker fan-out, because the default is a function of core count and the cost is a function of
      * memory.

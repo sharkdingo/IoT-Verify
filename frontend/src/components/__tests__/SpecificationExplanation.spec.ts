@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import ControlCenter from '../ControlCenter.vue'
 import SystemInspector from '../SystemInspector.vue'
@@ -34,6 +34,7 @@ describe('specification explanations across both panels', () => {
       aConditions: [condition()], ifConditions: [], thenConditions: [] }
     const editor = mount(ControlCenter, { props: { activeSection: 'specs', nodes: [node], deviceTemplates: [template],
       editSpecification: requirement }, global: { plugins: [i18n] } })
+    await vi.dynamicImportSettled()
     try {
       expect(editor.find('[data-testid="spec-target-change-notice"]').exists()).toBe(false)
       await editor.get('[data-testid="spec-name"]').setValue('A clearer requirement name')
@@ -52,6 +53,7 @@ describe('specification explanations across both panels', () => {
   it('does not present a placeholder formula as a specification before its conditions are complete', async () => {
     const editor = mount(ControlCenter, { props: { activeSection: 'specs', nodes: [node], deviceTemplates: [template] },
       global: { plugins: [i18n] } })
+    await vi.dynamicImportSettled()
     try {
       await editor.get('[data-testid="spec-template-select"]').setValue('1')
       expect(editor.find('[data-testid="spec-description"]').exists()).toBe(false)
@@ -77,6 +79,7 @@ describe('specification explanations across both panels', () => {
     i18n.global.locale.value = 'en'
     const editor = mount(ControlCenter, { props: { activeSection: 'specs', nodes: [node], deviceTemplates: [template] },
       global: { plugins: [i18n] } })
+    await vi.dynamicImportSettled()
     const inspector = mount(SystemInspector, { props: { activeSection: 'specs', devices: [node], deviceTemplates: [template], specifications: [spec] },
       global: { plugins: [i18n] } })
     const device = mount(DeviceDialog, { props: { visible: true, deviceName: template.name, label: node.label,

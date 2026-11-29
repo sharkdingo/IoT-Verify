@@ -44,6 +44,9 @@ const spec = { name: 'Safety requirement', rationale: 'Draft', templateId: '1', 
   ifConditions: [], thenConditions: [] }
 const device = { templateName: 'Light', suggestedLabel: 'Proposed light', reason: 'Draft', intendedUse: 'Lighting' }
 type Kind = 'rule' | 'spec' | 'device'
+const panels = Object.fromEntries((['rule', 'spec', 'device'] as const).map(kind => [kind,
+  readFileSync(join(__dirname, `${kind[0]!.toUpperCase()}${kind.slice(1)}Recommendations.vue`), 'utf8')
+]))
 const setup = (error?: unknown, recovered = false) => {
   const owner = { token: 'session-A', active: true, persisted: false }
   const nodes = Vue.ref<any[]>([{ id: 'lamp', templateName: 'Light', label: 'Lamp' }])
@@ -126,24 +129,26 @@ const submit = (state: ReturnType<typeof setup>, kind: Kind) => kind === 'rule' 
 const writeFor = (state: ReturnType<typeof setup>, kind: Kind) => kind === 'rule' ? state.boardApi.addRule
   : kind === 'spec' ? state.boardApi.addSpec : state.boardApi.addNodes
 const renderCandidateAction = (state: ReturnType<typeof setup>, kind: Kind, withMessage = false) => {
-  const start = source.indexOf(`<div v-if="recommendationApplyFailures.${kind}[index]"`)
-  const end = source.indexOf('</button>', start) + '</button>'.length
+  const panel = panels[kind]!
+  const start = panel.indexOf('<div v-if="applyFailures[index]"')
+  const end = panel.indexOf('</button>', start) + '</button>'.length
   if (start < 0 || end < start) throw new Error(`Missing production candidate action: ${kind}`)
   let message = ''
   if (withMessage) {
     const isRecommending = kind === 'rule' ? 'Rules' : kind === 'spec' ? 'Specs' : 'Devices'
-    const condition = source.indexOf(`v-if="${kind}RecommendationMessage && !isRecommending${isRecommending} && ${kind}RecommendationIsAppliedConfirmation"`)
-    const messageStart = source.lastIndexOf('<p', condition)
-    const messageEnd = source.indexOf('</p>', condition) + '</p>'.length
-    const accounting = source.indexOf(`data-testid="${kind}-candidate-accounting"`, condition)
-    const accountingStart = source.lastIndexOf('<details', accounting)
-    const accountingEnd = source.indexOf('</details>', accounting) + '</details>'.length
+    const condition = panel.indexOf(`v-if="${kind}RecommendationMessage && !isRecommending${isRecommending} && ${kind}RecommendationIsAppliedConfirmation"`)
+    const messageStart = panel.lastIndexOf('<p', condition)
+    const messageEnd = panel.indexOf('</p>', condition) + '</p>'.length
+    const accounting = panel.indexOf(`data-testid="${kind}-candidate-accounting"`, condition)
+    const accountingStart = panel.lastIndexOf('<details', accounting)
+    const accountingEnd = panel.indexOf('</details>', accounting) + '</details>'.length
     if (condition < 0 || messageStart < 0 || accountingStart < 0) throw new Error(`Missing production recommendation message: ${kind}`)
-    message = source.slice(messageStart, messageEnd) + source.slice(accountingStart, accountingEnd)
+    message = panel.slice(messageStart, messageEnd) + panel.slice(accountingStart, accountingEnd)
     state[`isRecommending${isRecommending}`] = false
   }
-  const render = new Function('Vue', compile(`<section>${message}${source.slice(start, end)}</section>`, { mode: 'function', prefixIdentifiers: true }).code)(Vue)
-  return mount({ setup: () => ({ ...state, index: 0, rec: kind === 'rule' ? rule : kind === 'spec' ? spec : device }), render },
+  const render = new Function('Vue', compile(`<section>${message}${panel.slice(start, end)}</section>`, { mode: 'function', prefixIdentifiers: true }).code)(Vue)
+  return mount({ setup: () => ({ ...state, index: 0, rec: kind === 'rule' ? rule : kind === 'spec' ? spec : device,
+    applyFailures: state.recommendationApplyFailures[kind] }), render },
     { global: { components: { FailureDetails } } })
 }
 
@@ -193,16 +198,17 @@ describe('production recommendation confirmation and candidate retirement', () =
       state[`${kind}RecommendationRequested`].value = true
       state.recommendationFailures = {} as any
       state[`isRecommending${kind === 'rule' ? 'Rules' : kind === 'spec' ? 'Specs' : 'Devices'}`] = false
-      const notice = source.indexOf(`data-testid="${kind}-recommendations-unverified"`)
-      const start = source.lastIndexOf('<p', notice)
-      const list = source.indexOf('<div v-', source.indexOf('<!-- Recommendations List -->', notice))
-      const openingEnd = source.indexOf('>', list) + 1
+      const panel = panels[kind]!
+      const notice = panel.indexOf(`data-testid="${kind}-recommendations-unverified"`)
+      const start = panel.lastIndexOf('<p', notice)
+      const list = panel.indexOf('<div v-', panel.indexOf('<!-- Recommendations List -->', notice))
+      const openingEnd = panel.indexOf('>', list) + 1
       expect(start).toBeGreaterThan(-1)
       expect(list).toBeGreaterThan(notice)
       // Compile the actual sibling conditions; the sentinel stands for the list contents.
-      const markup = source.slice(start, openingEnd) + '<span data-testid="visible-candidates">Candidates</span></div>'
+      const markup = panel.slice(start, openingEnd) + '<span data-testid="visible-candidates">Candidates</span></div>'
       const render = new Function('Vue', compile(`<section>${markup}</section>`, { mode: 'function', prefixIdentifiers: true }).code)(Vue)
-      const wrapper = mount({ setup: () => state, render })
+      const wrapper = mount({ setup: () => ({ ...state, recommendationFailure: state.recommendationFailures[kind] }), render })
       expect(wrapper.get(`[data-testid="${kind}-recommendations-unverified"]`).text()).toBe('app.recommendationsNotVerified')
       expect(wrapper.get('[data-testid="visible-candidates"]').isVisible()).toBe(true)
       wrapper.unmount()
@@ -215,8 +221,8 @@ describe('production recommendation confirmation and candidate retirement', () =
       const wrapper = renderCandidateAction(state, kind, true)
       const statistics = wrapper.get<HTMLDetailsElement>(`[data-testid="${kind}-candidate-accounting"]`)
       expect(statistics.element.open).toBe(false)
-      expect(source.indexOf(`data-testid="${kind}-candidate-accounting"`))
-        .toBeGreaterThan(source.indexOf(`data-testid="${kind}-recommendations-unverified"`))
+      expect(panels[kind]!.indexOf(`data-testid="${kind}-candidate-accounting"`))
+        .toBeGreaterThan(panels[kind]!.indexOf(`data-testid="${kind}-recommendations-unverified"`))
       expect(statistics.get('p').text()).toBe('Generation returned no candidates')
       expect(wrapper.find('.board-surface-danger, .board-surface-warning, .board-surface-info').exists()).toBe(false)
       wrapper.unmount()

@@ -20,22 +20,10 @@ import java.util.Optional;
 /**
  * Records reversible board edits and hands back the next entry to undo or redo.
  *
- * <p>Every method here must run inside the caller's transaction and under the caller's per-user
- * write lock: the journal entry and the edit it describes have to commit together, or a crash
- * between them would leave an undo that does not match reality.
- *
- * <p><b>Deployment boundary.</b> {@link #record} allocates {@code sequence} by reading the current
- * maximum and adding one, which the JVM-level per-user write lock alone cannot make safe across
- * instances. The database fences it: {@link BoardEditJournalPo} declares a unique
- * {@code (user_id, sequence)} constraint, so a lost race fails with a duplicate key instead of
- * producing two entries that share an ordinal.
- *
- * <p>What that fencing does <em>not</em> give is recovery. {@code record} runs inside the caller's
- * transaction, and a constraint violation on flush marks that transaction rollback-only, so the
- * allocation cannot simply be re-attempted — the whole board mutation fails. That is the intended
- * trade for a single-instance deployment: fail loudly rather than corrupt the ordering. A
- * multi-instance deployment wanting the mutation to survive the race needs the allocation moved
- * outside the transaction, or a database-side sequence.
+ * <p>Journal writes join the Board mutation transaction. The caller takes the account's database
+ * write lock before reading Board state, so sequence allocation and the edit commit together
+ * across application instances. The unique {@code (user_id, sequence)} constraint rejects a
+ * duplicate ordinal if a caller violates that boundary.
  *
  * <p>This deliberately knows nothing about how to <em>apply</em> an inverse — that belongs to the
  * board service, which owns the validation and cascade rules. Keeping the split means the journal
@@ -91,15 +79,7 @@ public class BoardEditJournal {
             journalRepo.deleteByUserIdAndUndoneTrue(userId);
         }
 
-        // Allocation is read-max-then-add-one, and the per-user lock guarding it is in-JVM only. The
-        // unique (user_id, sequence) index declared by BoardEditJournalPo turns a cross-instance
-        // race into a duplicate-key failure instead of two entries sharing an ordinal — which would make
-        // "the newest edit still in effect" ambiguous and silently strand one of them.
-        //
-        // Deliberately not retried here: this runs inside the caller's transaction, so a violation on
-        // flush marks it rollback-only and a second attempt cannot commit either. A retry loop would
-        // only look like resilience. The mutation fails loudly instead, which is the right trade — see
-        // the class javadoc for what a multi-instance deployment would need.
+        // The caller's account lock covers this read and the insert through commit.
         long sequence = journalRepo.findFirstByUserIdOrderBySequenceDesc(userId)
                 .map(entry -> entry.getSequence() + 1)
                 .orElse(1L);

@@ -1447,7 +1447,8 @@ Authentication progress retains a slowed spinner under reduced motion.
 Public copy uses the workspace's terminology for safety specifications and workspace entry.
 The AI assistant uses the shared body font, opaque panel surface and elevation roles;
 warning text and filled recovery actions follow the same semantic color tokens.
-`ChatMarkdown` owns rendering for streamed and persisted assistant messages. Its
+`ChatMarkdown` owns rendering for streamed and persisted assistant messages. Message source stays
+readable as plain text while the renderer loads or if it is unavailable. Its
 `remark-cjk-friendly` parsing plugins handle emphasis and strikethrough beside CJK
 punctuation, including nested code and links; escaped delimiters remain literal.
 LaTeX `\(...\)` and `\[...\]` are parsed as inline and display math, alongside dollar
@@ -1455,9 +1456,12 @@ delimiters. Do not rewrite message strings to normalize markup: code fences (inc
 unfinished streams), code spans, escapes and link destinations must retain their contents.
 There is no cross-message cache of streaming text prefixes. The renderer's reserved
 `component-json` and `echarts` fences display as JSON code, because the assistant does not
-provide interactive renderers for them. Raw HTML stays disabled; executable link targets
+provide interactive renderers for them. A code fence loads its grammar and the shared syntax
+engine when it appears. Fences with an absent or unrecognized language use the TypeScript grammar.
+The code stays readable and copyable while highlighting loads or if the engine is unavailable.
+Raw HTML stays disabled; executable link targets
 and automatic remote images remain blocked by `safeMarkdown`. Regression coverage lives
-in `ChatMarkdown.spec.ts` and `chat-assistant.spec.ts`.
+in `ChatView.spec.ts`, `ChatMarkdown.spec.ts` and `chat-assistant.spec.ts`.
 Escape within its non-modal panel closes it and restores the opener's focus; hiding the
 panel does not stop an active response. Escape outside it does not dismiss it.
 The bottom composer grows upward from a handle above its text field, rather than downward from
@@ -1720,6 +1724,8 @@ remain in one technical disclosure. A generic failure heading is not repeated in
 Completed tasks with unreadable results direct users to reopen history rather than rerun. Exhausting
 status polling means tracking stopped, not that execution timed out. Resuming a task clears its old
 failure, and resuming exploration also clears the previous settings or recovery notice.
+A confirmed background submission from the Board or the assistant refreshes the task inbox
+in other open tabs for the same account.
 When a background dispatch is unconfirmed and returns a task ID for the submitted kind, the
 Board checks that ID with the regular progress poller. It keeps the run slot while checking,
 and a task status read supplies the first task row. A missing response without an ID reports an
@@ -1749,9 +1755,11 @@ share one foreground panel selection. The history dock button closes an open his
 either tab. The Board logo returns to the canvas while tracked tasks keep running. Watching a task
 opens that task's progress view. If the same kind of task is already active, Watch for a different
 task and actions to retry or reuse settings explain the conflict and keep the current view.
-Task Status applies each successful list read independently. A failed list keeps its last known
-rows and the retry guidance remains visible. After a successful Retry, history acknowledges unread
-exploration updates for the visible layer and result filter.
+Task Status applies each successful list read independently. A newer task status or dismissal
+owns its row while a list is in flight. The reply still updates other rows, including rows for
+other task kinds. A failed list keeps its last known rows and the retry guidance remains visible.
+After a successful Retry, history acknowledges unread exploration updates for the visible layer
+and result filter.
 Exploration keeps tracking the task until the server reports a terminal outcome, including
 completion while the cancellation request is outstanding.
 Cancellation confirmations use the matching task status in the inbox or progress panel. If that

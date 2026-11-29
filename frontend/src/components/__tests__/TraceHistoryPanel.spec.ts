@@ -10,6 +10,8 @@ import type { AvailableFuzzingRunSummary, FuzzingFindingSummary, FuzzingRunSumma
 import type { ModelRunSnapshot } from '@/types/modelSemantics'
 import type { Specification } from '@/types/spec'
 import actualI18n from '@/assets/i18n'
+import englishMessages from '@/assets/locales/en'
+import chineseMessages from '@/assets/locales/zh-CN'
 import InfoTooltip from '@/components/common/InfoTooltip.vue'
 
 const historyI18n = (locale: 'en' | 'zh-CN' = 'en') => createI18n({
@@ -17,8 +19,8 @@ const historyI18n = (locale: 'en' | 'zh-CN' = 'en') => createI18n({
   locale,
   fallbackLocale: 'en',
   messages: {
-    en: actualI18n.global.getLocaleMessage('en'),
-    'zh-CN': actualI18n.global.getLocaleMessage('zh-CN')
+    en: englishMessages,
+    'zh-CN': chineseMessages
   }
 })
 const i18n = historyI18n()
@@ -478,7 +480,7 @@ describe('TraceHistoryPanel two-layer semantics', () => {
     expect(alert.get('[data-testid="failure-technical-details"]').text()).toContain('Task storage could not be read')
     expect(alert.get('[data-testid="failure-technical-details"]').text()).toContain('tasks: Database query timed out')
     expect(alert.get('details').attributes('open')).toBeUndefined()
-    expect(wrapper.text()).not.toContain(actualI18n.global.getLocaleMessage('zh-CN').app.noPendingTasks)
+    expect(wrapper.text()).not.toContain(chineseMessages.app.noPendingTasks)
   })
 
   it('renders frozen conditions and token provenance in both exploration and formal history', () => {

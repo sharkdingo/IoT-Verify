@@ -1,8 +1,8 @@
 package cn.edu.nju.Iot_Verify.component.ai;
 
+import cn.edu.nju.Iot_Verify.component.ai.model.AiToolResultContract;
 import cn.edu.nju.Iot_Verify.component.ai.model.LlmMessage;
 import cn.edu.nju.Iot_Verify.component.ai.model.LlmToolCall;
-import cn.edu.nju.Iot_Verify.component.aitool.AiToolResultContract;
 import cn.edu.nju.Iot_Verify.exception.InternalServerException;
 import cn.edu.nju.Iot_Verify.exception.PersistedDataIntegrityException;
 import cn.edu.nju.Iot_Verify.po.ChatMessagePo;
@@ -23,9 +23,10 @@ import java.util.Map;
  * {@link LlmMessage} conversion. Concentrating this here keeps both the persistence format
  * and history reconstruction in one cohesive place and free of any vendor SDK type.
  *
- * <p>The persisted encoding is a structured JSON object:
+ * <p>Internal tool rows use a structured JSON object:
  * {@code {"type":"tool_calls"|"tool_result", ...}}. Development data should be migrated
- * or cleared rather than carrying multiple historical chat wire formats.
+ * or cleared rather than carrying multiple historical chat wire formats. Terminal replies
+ * keep their visible text, which can also contain JSON.
  */
 @Component
 @RequiredArgsConstructor
@@ -73,7 +74,9 @@ public class LlmMessageCodec {
         }
 
         if ("assistant".equals(roleStr)) {
-            List<LlmToolCall> toolCalls = parseAssistantToolCalls(content, po.getId());
+            List<LlmToolCall> toolCalls = isAssistantToolCallCandidate(po)
+                    ? parseAssistantToolCalls(content, po.getId())
+                    : null;
             if (toolCalls != null) {
                 return LlmMessage.assistantToolCalls(toolCalls);
             }
@@ -192,7 +195,7 @@ public class LlmMessageCodec {
     }
 
     public boolean isAssistantToolCallContent(ChatMessagePo po) {
-        if (po == null || !"assistant".equalsIgnoreCase(po.getRole())) {
+        if (!isAssistantToolCallCandidate(po)) {
             return false;
         }
         String content = po.getContent() == null ? "" : po.getContent();
@@ -204,6 +207,11 @@ public class LlmMessageCodec {
         } catch (Exception ignore) {
             return false;
         }
+    }
+
+    private boolean isAssistantToolCallCandidate(ChatMessagePo po) {
+        return po != null && "assistant".equalsIgnoreCase(po.getRole())
+                && po.getExecutionStatus() == null;
     }
 
     // ── internal parsing ─────────────────────────────────────────────────

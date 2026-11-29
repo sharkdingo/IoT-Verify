@@ -4,7 +4,7 @@ import type { InternalAxiosRequestConfig } from 'axios';
 import { useAuth } from '../stores/auth';
 import { redirectToLogin } from '../router/loginRedirect';
 import { publishBoardInvalidation } from '@/utils/boardInvalidation';
-import { validateTaskCancellationResult } from '@/utils/runResponse';
+import { validateTaskCancellationResult } from '@/utils/taskCancellationResponse';
 
 const api = axios.create({
   // Default to a relative "/api" so dev goes through the Vite proxy and prod through

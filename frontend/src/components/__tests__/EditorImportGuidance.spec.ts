@@ -123,6 +123,7 @@ describe('device import and specification guidance', () => {
       props: { activeSection: 'specs', nodes: [{ id: 'lamp', label: 'Lamp', templateName: 'Light' }] },
       global: { plugins: [i18n] } })
     try {
+      await vi.dynamicImportSettled()
       const select = wrapper.get('[data-testid="spec-template-select"]')
       await select.setValue('1')
       expect(wrapper.find('#spec-template-change-notice').exists()).toBe(false)

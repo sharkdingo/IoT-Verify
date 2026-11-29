@@ -492,7 +492,11 @@ test.describe('bounded counterexample exploration', () => {
       await expect(page.getByTestId(`open-verification-run-${verification.historyPersistence.runId}`)).toBeVisible()
       await expect(page.getByTestId('trace-history-panel').locator('[data-testid^="view-verification-trace-"]')).toHaveCount(2)
       await selectHistoryResultType(page, 'fuzzing')
+      const openRunResponsePromise = page.waitForResponse(response =>
+        response.request().method() === 'GET'
+          && new URL(response.url()).pathname === `/api/fuzz/runs/${runId}`)
       await page.getByTestId(`open-fuzzing-run-${runId}`).click()
+      expect((await openRunResponsePromise).ok()).toBe(true)
       let independentFindingReadCount = 0
       let replayRunDetailReadCount = 0
       page.on('request', request => {

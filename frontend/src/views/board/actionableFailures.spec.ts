@@ -87,7 +87,7 @@ describe('scene rejection diagnostics', () => {
     const importScene = vi.fn()
     const input = { files: [{ size: 13, text: async () => '{\n  "a" 1\n}' }], value: 'bad.json' }
     await bind('handleSceneImportFile', { isSceneReplacementInProgress: ref(false),
-      sceneImportSelectionVersion: 0, boardAuthScopeEpoch: 0, getToken: () => 'scene-owner',
+      sceneImportSelectionVersion: 0, sceneImportPreparing: ref(false), boardAuthScopeEpoch: 0, getToken: () => 'scene-owner',
       isCurrentSessionToken: () => true, isCurrentBoardAuthScope: () => true,
       MAX_SCENE_IMPORT_BYTES: 64 * 1024 * 1024, t, acknowledgeFailure, errorDetails,
       diagnoseJsonParseError, importScene, notifyError: vi.fn() })({ target: input })
@@ -107,11 +107,13 @@ describe('scene rejection diagnostics', () => {
     const importScene = vi.fn()
     const input = { files: [{ size: 2, text: async () => '{}' }], value: 'bad.json' }
     await bind('handleSceneImportFile', { isSceneReplacementInProgress: ref(false),
-      sceneImportSelectionVersion: 0, boardAuthScopeEpoch: 0, getToken: () => 'scene-owner',
+      sceneImportSelectionVersion: 0, sceneImportPreparing: ref(false), boardAuthScopeEpoch: 0, getToken: () => 'scene-owner',
       isCurrentSessionToken: () => true, isCurrentBoardAuthScope: () => true,
       MAX_SCENE_IMPORT_BYTES: 64 * 1024 * 1024, t, acknowledgeFailure, errorDetails,
       localizedErrorMessage, locale: ref('zh-CN'), importScene, notifyError: vi.fn(),
-      normalizeSceneFile: () => { throw new Error('rules[1].toId 引用了不存在的设备：missing') }
+      loadSceneCodec: async () => ({
+        normalizeSceneFile: () => { throw new Error('rules[1].toId 引用了不存在的设备：missing') }
+      })
     })({ target: input })
     expect(acknowledgeFailure).toHaveBeenCalledOnce()
     expect(acknowledgeFailure.mock.calls[0]![0].message).toContain('rules[1].toId')
@@ -124,12 +126,12 @@ describe('scene rejection diagnostics', () => {
 describe('scene file selection ownership', () => {
   const setup = () => {
     const ports = {
-      sceneImportSelectionVersion: 0, boardAuthScopeEpoch: 0,
+      sceneImportSelectionVersion: 0, sceneImportPreparing: ref(false), boardAuthScopeEpoch: 0,
       getToken: () => 'scene-owner', isCurrentSessionToken: () => true,
       isCurrentBoardAuthScope: () => true, isSceneReplacementInProgress: ref(false),
       MAX_SCENE_IMPORT_BYTES: 64 * 1024 * 1024, t, acknowledgeFailure: vi.fn(), errorDetails,
       diagnoseJsonParseError, localizedErrorMessage, locale: ref('zh-CN'),
-      importScene: vi.fn(), normalizeSceneFile: (raw: unknown) => raw,
+      importScene: vi.fn(), loadSceneCodec: async () => ({ normalizeSceneFile: (raw: unknown) => raw }),
       notifyBlocked: vi.fn(), notifyError: vi.fn()
     }
     return { ports, select: bind('handleSceneImportFile', ports) }
@@ -193,6 +195,22 @@ describe('scene file selection ownership', () => {
     expect(guard?.()).toBe(false)
   })
 
+  it('shows codec download progress and reports an unavailable tool without rejecting the file', async () => {
+    const { ports, select } = setup()
+    let reject!: (error: Error) => void
+    const codec = new Promise<Awaited<ReturnType<typeof ports.loadSceneCodec>>>((_resolve, fail) => { reject = fail })
+    ports.loadSceneCodec = () => codec
+    const pending = select({ target: { files: [{ size: 2, text: async () => '{}' }], value: 'valid.json' } })
+    expect(ports.sceneImportPreparing.value).toBe(true)
+    reject(new Error('module could not load'))
+    await pending
+
+    expect(ports.sceneImportPreparing.value).toBe(false)
+    expect(ports.notifyError).toHaveBeenCalledExactlyOnceWith(t('app.sceneToolsLoadFailed'))
+    expect(ports.acknowledgeFailure).not.toHaveBeenCalled()
+    expect(ports.importScene).not.toHaveBeenCalled()
+  })
+
   it('does not report a preview failure after the import loses admission', async () => {
     let admitted = true
     let reject!: (error: Error) => void
@@ -217,10 +235,42 @@ describe('scene file selection ownership', () => {
   })
 })
 
+describe('first repair dialog loading', () => {
+  it('cancels the pending open and ignores its late module response after a different trace opens', async () => {
+    const finishLoads: Array<(dialog: { default: object }) => void> = []
+    const ports = {
+      showFixDialog: ref(false), fixDialogLoading: ref(false), fixDialogOpener: ref<HTMLElement | null>(null),
+      fixResultDialogRef: ref(null), FixResultDialog: ref(null), fixDialogLoadGeneration: 0,
+      fixTraceId: ref<number | null>(null), fixViolatedSpecId: ref(''), fixViolatedSpecName: ref(''),
+      dismissCompletionNotifications: vi.fn(), captureBoardRunOwner: () => () => true,
+      loadFixResultDialog: () => new Promise<{ default: object }>(resolve => finishLoads.push(resolve)),
+      notifyError: vi.fn(), t
+    }
+    const open = bind('openFixDialog', ports)
+    const cancel = bind('cancelPendingFixDialog', ports)
+    const first = open(1, 'spec-one', 'First')
+    expect(ports.showFixDialog.value).toBe(true)
+    cancel()
+    expect(ports.showFixDialog.value).toBe(false)
+
+    const second = open(2, 'spec-two', 'Second')
+    finishLoads[0]!({ default: { name: 'Old module' } })
+    await first
+    expect(ports.FixResultDialog.value).toBeNull()
+    expect(ports.fixTraceId.value).toBe(2)
+
+    const currentDialog = { name: 'Current module' }
+    finishLoads[1]!({ default: currentDialog })
+    await second
+    expect(ports.FixResultDialog.value).toEqual(currentDialog)
+    expect(ports.notifyError).not.toHaveBeenCalled()
+  })
+})
+
 describe('persistent failure presentation', () => {
-  const templateStart = board.indexOf('<template>')
-  const template = baseParse(board.slice(templateStart + '<template>'.length, board.lastIndexOf('</template>')))
-  const find = (prefix: string): ElementNode => {
+  const find = (prefix: string, component = board): ElementNode => {
+    const templateStart = component.indexOf('<template>')
+    const template = baseParse(component.slice(templateStart + '<template>'.length, component.lastIndexOf('</template>')))
     const visit = (node: any): ElementNode | undefined => {
       if (node.type === 1 && node.loc.source.startsWith(prefix)) return node
       for (const child of node.children || []) {
@@ -263,12 +313,13 @@ describe('persistent failure presentation', () => {
     bind('reportRecommendationFailure', { recommendationFailures: failures, errorDetails, t,
       extractRecommendationErrorMessage: (error: unknown, fallback: string) => localizedErrorMessage(error, fallback, 'zh-CN')
     })(kind, { response: { status: 503, data: { message: 'AI endpoint unavailable' } } }, '获取推荐失败')
-    const state: Record<string, unknown> = { kind, recommendationFailures: failures, t,
+    const state: Record<string, unknown> = { kind, recommendationFailure: failures[kind], t,
       [`isRecommending${suffix}`]: false, [`${prefix}RecommendationRequested`]: true, [`${prefix}Recommendations`]: [] }
-    const empty = find(`<div v-if="!isRecommending${suffix} && ${prefix}RecommendationRequested`).loc.source
+    const component = readFileSync(join(__dirname, `${kind[0]!.toUpperCase()}${kind.slice(1)}Recommendations.vue`), 'utf8')
+    const empty = find(`<div v-if="!isRecommending${suffix} && ${prefix}RecommendationRequested`, component).loc.source
     const wrapper = mount({
       template: `<RecommendationRequestControls :kind="kind" requirement="" :action-disabled="false"
-        :request-pending="false" :action-label="t('app.generateRecommendations')" :failure="recommendationFailures[kind]" />${empty}`,
+        :request-pending="false" :action-label="t('app.generateRecommendations')" :failure="recommendationFailure" />${empty}`,
       components: { RecommendationRequestControls },
       setup: () => state
     }, { global: { plugins: [i18n] } })

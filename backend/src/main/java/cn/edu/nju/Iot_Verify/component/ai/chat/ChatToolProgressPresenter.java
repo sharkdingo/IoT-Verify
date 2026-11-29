@@ -1,6 +1,6 @@
 package cn.edu.nju.Iot_Verify.component.ai.chat;
 
-import cn.edu.nju.Iot_Verify.component.aitool.AiToolResultContract;
+import cn.edu.nju.Iot_Verify.component.ai.model.AiToolResultContract;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;

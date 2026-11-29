@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, normalizePath } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import AutoImport from 'unplugin-auto-import/vite'
 import Components from 'unplugin-vue-components/vite'
@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url'
 // The fallback matches `e2e/support/auth.ts` exactly — same spelling of loopback, not just the same
 // host — so an unset variable cannot reintroduce the split this comment describes.
 const apiProxyTarget = process.env.E2E_API_BASE_URL || 'http://127.0.0.1:8080'
+const boardView = normalizePath(fileURLToPath(new URL('./src/views/Board.vue', import.meta.url)))
 
 // https://vite.dev/config/
 export default defineConfig(({ command }) => ({
@@ -34,6 +35,18 @@ export default defineConfig(({ command }) => ({
             resolvers: [ElementPlusResolver()],
         }),
     ],
+    build: {
+        rollupOptions: {
+            output: {
+                onlyExplicitManualChunks: true,
+                // The route has its own lifetime. Keep its Vue submodules together and let
+                // Rollup share its imported panels and helpers with their other callers.
+                manualChunks(id) {
+                    if (id.split('?', 1)[0] === boardView) return 'Board'
+                },
+            },
+        },
+    },
     server: {
         host: '127.0.0.1',
         port: 3000,

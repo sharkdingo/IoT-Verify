@@ -21,9 +21,21 @@ const chatApi = vi.hoisted(() => ({
   requestSessionStop: vi.fn(),
   sendStreamChat: vi.fn()
 }))
+const beforeMarkdownLoad = vi.hoisted(() => vi.fn())
 
 vi.mock('element-plus/es/components/message/style/css', () => ({}))
 vi.mock('element-plus/es/components/message-box/style/css', () => ({}))
+vi.mock('@/components/ChatMarkdown.vue', async importOriginal => {
+  await beforeMarkdownLoad()
+  return importOriginal()
+})
+vi.mock('@/utils/chatCodeHighlight', () => {
+  // This suite checks readable Markdown and copy while optional syntax assets are pending.
+  const pending = new Promise<never>(() => {})
+  return { CHAT_CODE_THEME: 'chat-code', loadChatCodeHighlight: () => pending }
+})
+
+vi.mock('@/api/chatSessions', () => chatApi)
 
 vi.mock('@/api/chat', async importOriginal => {
   const actual = await importOriginal<typeof import('@/api/chat')>()
@@ -114,14 +126,14 @@ const acceptAndFinishStream = (
  */
 const mountedChats: Array<{ unmount: () => void }> = []
 
-const mountChat = (props: Record<string, unknown> = {}) => {
+const mountChat = (props: Record<string, unknown> = {}, stubMarkdown = true) => {
   const wrapper = mount(ChatView, {
     props: { boardMode: true, ...props },
     global: {
       plugins: [i18n],
-      stubs: {
+      stubs: stubMarkdown ? {
         ChatMarkdown: { props: ['source'], template: '<div class="chat-markdown-stub">{{ source }}</div>' }
-      }
+      } : {}
     }
   })
   mountedChats.push(wrapper)
@@ -173,23 +185,31 @@ const openChatAndSend = async (message: string) => {
 }
 
 describe('ChatView', () => {
-  it('passes historical Markdown to the renderer unchanged, including unfinished code fences', async () => {
+  it('shows and copies historical source while Markdown loads, then renders the same unfinished fence', async () => {
     const content = '~~~text\n' + String.raw`\(x_1\) 场景**“测试”** CallEnd|>`
+    let releaseMarkdown!: () => void
+    beforeMarkdownLoad.mockReturnValueOnce(new Promise<void>(resolve => { releaseMarkdown = resolve }))
     chatApi.getSessionList.mockResolvedValue([session])
     chatApi.getSessionHistory.mockResolvedValue(historyPage([{ role: 'assistant', content }]))
     const writeText = vi.fn().mockResolvedValue(undefined)
     const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     chatStore.openChat()
-    const wrapper = mountChat()
+    const wrapper = mountChat({}, false)
     try {
       await flushPromises()
       await wrapper.get('[data-testid="chat-session-session-1"]').trigger('click')
       await flushPromises()
-      expect(wrapper.get('.chat-markdown-stub').text()).toBe(content)
+      const message = wrapper.get('article.vue-markdown-wrapper')
+      expect(message.element.textContent).toBe(content)
       await wrapper.get(`button[aria-label="${i18n.global.t('app.chat.copyAll')}"]`).trigger('click')
       expect(writeText).toHaveBeenCalledWith(content)
+      releaseMarkdown()
+      await vi.dynamicImportSettled()
+      await flushPromises()
+      expect(message.get('pre code').element.textContent).toBe(content.split('\n')[1])
     } finally {
+      releaseMarkdown()
       if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
       else Reflect.deleteProperty(navigator, 'clipboard')
     }

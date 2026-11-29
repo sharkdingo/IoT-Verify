@@ -1,7 +1,6 @@
 package cn.edu.nju.Iot_Verify.service.recommendation;
 
 import cn.edu.nju.Iot_Verify.component.ai.PromptCompletionService;
-import cn.edu.nju.Iot_Verify.component.aitool.RecommendationFilterItem;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;

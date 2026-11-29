@@ -4,8 +4,8 @@ Contract for `/api/chat` — session management plus the streaming completion en
 Session endpoints use the standard `Result<T>` envelope ([overview.md](overview.md));
 the streaming endpoint does **not** — it is an SSE stream.
 
-Verified against code on 2026-11-26. Source: `controller/ChatController.java`,
-`service/impl/ChatServiceImpl.java`, `dto/chat/`, `frontend/src/api/chat.ts`,
+Verified against code on 2026-11-28. Source: `controller/ChatController.java`,
+`service/impl/ChatServiceImpl.java`, `component/ai/LlmMessageCodec.java`, `dto/chat/`, `frontend/src/api/chat.ts`,
 `frontend/src/App.vue`, and `frontend/src/components/ChatView.vue`.
 
 ---
@@ -76,7 +76,8 @@ requiredTurnCapacity }`.
 hasMore: boolean }`. `limit` defaults to 50 and accepts `1..100`; `beforeId` is the positive
 message-id cursor returned by the preceding page. The service scans at most 2,000 raw rows
 per request while hiding internal tool messages, so a tool-heavy turn cannot turn one history
-read into an unbounded allocation.
+read into an unbounded allocation. A saved terminal reply retains its visible text in the
+history page and in later model context, including JSON examples.
 `ChatMessageResponseDto`: `{ id: Long, sessionId: String, role: "user" | "assistant", content:
 String, turnId: String, createdAt, executionTrace?: ProgressDto[], executionElapsedSeconds?: Integer,
 executionStatus?: "COMPLETED" | "AWAITING_CONFIRMATION" | "PARTIAL" | "STOPPED" |

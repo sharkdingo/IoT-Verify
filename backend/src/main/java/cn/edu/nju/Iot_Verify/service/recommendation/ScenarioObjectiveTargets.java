@@ -1,4 +1,4 @@
-package cn.edu.nju.Iot_Verify.component.aitool.scenario;
+package cn.edu.nju.Iot_Verify.service.recommendation;
 
 /** Explicit minimum item counts that define completion for a scenario recommendation. */
 public record ScenarioObjectiveTargets(int minDevices, int minRules, int minSpecs) {

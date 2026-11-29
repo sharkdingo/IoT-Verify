@@ -359,10 +359,6 @@ export const reconcileRenameDialogSnapshot = <T extends { id: string; label: str
   }
 }
 
-export const hasFrozenBundledTokenSource = (
-  value: { modelTokenSource?: string | null }
-): boolean => value.modelTokenSource === 'BUNDLED'
-
 export const canonicalBoardSnapshotValue = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(canonicalBoardSnapshotValue)
   if (value && typeof value === 'object') {
@@ -480,6 +476,8 @@ export const formalRunReadinessIssue = (
  * 1. Imports & Setup
  * ================================================================================= */
 import TemplateRuntimeFields from '@/components/TemplateRuntimeFields.vue'
+import { defineBoardSurface } from '@/components/defineBoardSurface'
+import PendingFixDialog from './board/PendingFixDialog.vue'
 import {ref, shallowRef, reactive, computed, defineAsyncComponent, nextTick, onMounted, onBeforeUnmount, watch, watchPostEffect, h, type Ref, type VNode} from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -504,15 +502,12 @@ import type {
   PersistedTrace,
   Trace,
   TraceSummary,
-  TraceState,
-  TraceTriggeredRule,
   VerificationResult,
   VerificationRun,
   VerificationRunSummary,
-  VerificationTask,
-  VerificationTaskSummary
+  VerificationTask
 } from '@/types/verify'
-import type { SimulationResult, SimulationTask, SimulationTaskSummary, SimulationTraceSummary } from '@/types/simulation'
+import type { SimulationResult, SimulationTask, SimulationTraceSummary } from '@/types/simulation'
 import { simulationResultFromTrace, summarizeSimulationResult, type SavedSimulationResult } from './board/simulationResult'
 import type { AttackScenario, AttackScenarioMode } from '@/types/attackScenario'
 import type {
@@ -520,7 +515,6 @@ import type {
   FuzzingExplorationMode,
   FuzzingFinding,
   FuzzingFindingSummary,
-  FuzzingInputEvent,
   FuzzPaperDomainPreview,
   FuzzWorkloadPreview,
   FuzzingRequest,
@@ -530,13 +524,12 @@ import type {
   FuzzingTaskSummary
 } from '@/types/fuzzing'
 import { isValidFuzzPaperDomainFingerprint } from '@/types/fuzzing'
-import { compareModelSnapshot, hasRunBoardDifference } from '@/utils/modelComparison'
+import { compareModelSnapshot } from '@/utils/modelComparison'
 import { getVerificationRepairRunBlock, getVerificationRepairTraceBlock } from '@/utils/verificationRepair'
 import type { ModelRunSnapshot, ModelSemantics, RunBoardComparison } from '@/types/modelSemantics'
 import type {
   EnvironmentVariableUpdateRequest,
   ModelEnvironmentVariable,
-  ModelPlaybackScene,
   RunInitiator
 } from '@/types/model'
 import { isRunInitiator } from '@/types/model'
@@ -560,9 +553,10 @@ import {
   notifyInfo,
   notifySuccess
 } from '@/utils/feedback'
-import { countResponseTriggerWarnings, getVerificationOutcome, groupVerificationEvidence, presentSpecificationResult } from './board/verificationResult'
+import { countResponseTriggerWarnings, getVerificationOutcome } from './board/verificationResult'
 import { chooseRunPresentation, foregroundRunBlock, type FuzzVerificationHandoffSource,
   type BoardWorkflowPanel, type RunPanelKind, type RunPanelView, type RunPresentation } from './board/runPresentation'
+import { isActiveTaskStatus, useBoardTaskInbox } from './board/useBoardTaskInbox'
 import {
   applyBoardRunTarget,
   hasUnusableBoardRunParams,
@@ -578,7 +572,6 @@ import {
 } from './board/semanticCommit'
 import { createFocusHighlight } from './board/focusHighlight'
 import { smvUnavailableReasonKey } from './board/smvUnavailableReason'
-import { buildPlaybackEdges } from './board/playbackScene'
 import {
   formatRecommendationFilteredItem as formatFilteredItem,
   formatRecommendationFilteredType as formatFilteredType
@@ -600,15 +593,9 @@ import {
 import { assertRuleHasTrigger, getLinkPoints, ruleSimilarityReasonKey } from '../utils/rule'
 import {
   deriveTraceContext,
-  findPlaybackLoopRange,
   formatTraceSpec,
-  normalizePlaybackDeviceId,
-  playbackDeviceChangeDetails,
-  playbackEnvironmentChangeDetails,
-  type PlaybackDeviceChange,
-  type PlaybackEnvironmentChange
+  normalizePlaybackDeviceId
 } from '@/utils/traceView'
-import { buildTraceEdgePlaybackStates } from '@/utils/traceEdgePlayback'
 import {
   buildSimulationRequestPayload,
   buildVerificationRequestPayload,
@@ -642,12 +629,9 @@ import {
 import { REQUEST_LIMITS } from '@/constants/requestLimits'
 import { RECOMMENDATION_RESPONSE_INCOMPLETE_CODE } from '@/utils/recommendationResponse'
 import { sceneTemplatesCoveredByCatalog } from '@/utils/sceneTemplateCoverage'
-import {
-  createSceneCodec,
-  SCENE_FILE_SCHEMA,
-  SCENE_FILE_VERSION,
-  type BoardSceneModel
-} from './board/portableScene'
+import { SCENE_FILE_SCHEMA, SCENE_FILE_VERSION } from '@/types/scene'
+import type { BoardSceneModel } from './board/portableScene'
+import { requireIntegerInRange } from './board/requireIntegerInRange'
 import { getTemplateUsage, normalizeTemplateLookupName, summarizeImportedTemplates, summarizeTemplateUsage } from '@/utils/templateUsage'
 import { prepareSceneImport } from './board/sceneImportPreparation'
 import SceneImportRepairs from '@/components/SceneImportRepairs.vue'
@@ -742,27 +726,32 @@ import SystemInspector from '../components/SystemInspector.vue'
 import LanguageToggle from '@/components/common/LanguageToggle.vue'
 import ThemeToggle from '@/components/common/ThemeToggle.vue'
 import InfoTooltip from '@/components/common/InfoTooltip.vue'
-import BackgroundTaskSummary from '@/components/BackgroundTaskSummary.vue'
-import FormalRunSettings from '@/components/FormalRunSettings.vue'
-import RecommendationRequestControls from '@/components/RecommendationRequestControls.vue'
 import { describeSpecification, presentRule } from '@/utils/modelPresentation'
-import ToggleSwitch from '@/components/common/ToggleSwitch.vue'
 import { useModalAccessibility } from '@/composables/useModalAccessibility'
 import { BOARD_ITEM_EDIT_OUTCOME_UNKNOWN } from '@/composables/useUnconfirmedBoardItemEdit'
 import { openModalDepth } from '@/composables/useBodyScrollLock'
 import { useBoardUndo } from '@/composables/useBoardUndo'
 import { useBoardModelComparison } from './board/useBoardModelComparison'
-import { usePlaybackCursor } from './board/usePlaybackCursor'
+import { useBoardReplay, type BoardPlaybackSource } from './board/useBoardReplay'
+import { SIMULATION_STEPS_MIN, SIMULATION_STEPS_MAX,
+  type AttackRunForm, type SimulationRunForm, type VerificationRunForm } from './board/formalRunForm'
 
 const DeviceDialog = defineAsyncComponent(() => import('../components/DeviceDialog.vue'))
 const SimulationTimeline = defineAsyncComponent(() => import('../components/SimulationTimeline.vue'))
-const FixResultDialog = defineAsyncComponent(() => import('../components/FixResultDialog.vue'))
+const loadFixResultDialog = () => import('../components/FixResultDialog.vue')
+const FixResultDialog = shallowRef<Awaited<ReturnType<typeof loadFixResultDialog>>['default']>()
 const PlaybackChangesPanel = defineAsyncComponent(() => import('../components/PlaybackChangesPanel.vue'))
 const PlaybackTerminal = defineAsyncComponent(() => import('../components/PlaybackTerminal.vue'))
 const PlaybackStateDetails = defineAsyncComponent(() => import('../components/PlaybackStateDetails.vue'))
 const FuzzingPanel = defineAsyncComponent(() => import('../components/FuzzingPanel.vue'))
 const FuzzingResultDialog = defineAsyncComponent(() => import('../components/FuzzingResultDialog.vue'))
 const TraceHistoryPanel = defineAsyncComponent(() => import('../components/TraceHistoryPanel.vue'))
+const VerificationEvidence = defineBoardSurface(() => import('./board/VerificationEvidence.vue'))
+const SpecRecommendations = defineBoardSurface(() => import('./board/SpecRecommendations.vue'))
+const RuleRecommendations = defineBoardSurface(() => import('./board/RuleRecommendations.vue'))
+const DeviceRecommendations = defineBoardSurface(() => import('./board/DeviceRecommendations.vue'))
+const SimulationRunControls = defineBoardSurface(() => import('./board/SimulationRunControls.vue'))
+const VerificationRunControls = defineBoardSurface(() => import('./board/VerificationRunControls.vue'))
 
 const { t, te, locale } = useI18n()
 const router = useRouter()
@@ -940,7 +929,6 @@ const DEFAULT_INSPECTOR_PANEL_WIDTH = 320
 
 const ASYNC_TASK_POLL_INTERVAL_MS = 1000
 const ASYNC_TASK_MAX_POLLS = 600
-const TASK_INBOX_REFRESH_INTERVAL_MS = 5000
 let pollingEpoch = 0
 let boardLifecycleDisposed = false
 
@@ -1422,26 +1410,42 @@ watch(actionDockViewportWidth, applyViewportPanelConstraints, { immediate: true 
 const deviceTemplates = ref<DeviceTemplate[]>([])
 const templatesLoading = ref(false)
 const nodes = ref<DeviceNode[]>([])
-type BoardPlaybackSource =
-  | { kind: 'simulation'; result: SimulationResultView }
-  | { kind: 'counterexample'; trace: Trace }
-  | { kind: 'fuzzing'; trace: Trace; finding: FuzzingFinding }
-const activePlayback = shallowRef<(BoardPlaybackSource & { scene: ModelPlaybackScene }) | null>(null)
-const activePlaybackScene = computed(() => activePlayback.value?.scene ?? null)
-const activePlaybackKind = computed(() => activePlayback.value?.kind ?? null)
-const isModelPlaybackActive = computed(() => activePlayback.value !== null)
-const simulationPlaybackResult = computed(() => activePlayback.value?.kind === 'simulation'
-  ? activePlayback.value.result : null)
-const isSimulationPlaybackActive = computed(() => simulationPlaybackResult.value !== null)
-const currentTrace = computed(() => activePlayback.value && activePlayback.value.kind !== 'simulation'
-  ? activePlayback.value.trace : null)
-const isTracePlaybackActive = computed(() => currentTrace.value !== null)
-const activeFuzzingFinding = computed(() => activePlayback.value?.kind === 'fuzzing'
-  ? activePlayback.value.finding : null)
-const playbackCanvasPan = ref<CanvasPan>({ x: 0, y: 0 })
-const playbackCanvasZoom = ref(1)
-let playbackViewportFollowsFit = true
-let playbackCanvasFrame: ReturnType<typeof getVisibleCanvasFrame> = null
+const {
+  scene: activePlaybackScene,
+  edges: playbackEdges,
+  kind: activePlaybackKind,
+  isActive: isModelPlaybackActive,
+  simulation: simulationPlaybackResult,
+  isSimulation: isSimulationPlaybackActive,
+  trace: currentTrace,
+  isTrace: isTracePlaybackActive,
+  finding: activeFuzzingFinding,
+  pan: playbackCanvasPan,
+  zoom: playbackCanvasZoom,
+  panTo: panPlaybackTo,
+  zoomTo: zoomPlaybackTo,
+  fit: fitPlaybackViewport,
+  updateFrame: updatePlaybackFrame,
+  start: openPlayback,
+  close: closePlayback,
+  states: activePlaybackStates,
+  index: activePlaybackStateIndex,
+  totalStates,
+  isPlaying: isPlaybackPlaying,
+  seek: goToState,
+  toggle: togglePlayback,
+  stop: stopPlayback,
+  devices: activePlaybackDevices,
+  environmentVariables: activePlaybackEnvironmentVariables,
+  compromisedAutomationLinks: activePlaybackCompromisedAutomationLinks,
+  canvasHighlightedTrace,
+  bundledEnvironmentNames: bundledPlaybackEnvironmentNames,
+  violationStep: counterexampleViolationStep,
+  violationSteps: counterexampleViolationSteps,
+  violationLabel: traceStateViolationLabel,
+  stateLabel: getTraceStateAriaLabel,
+  changeProps: replayChangeProps
+} = useBoardReplay(t)
 const environmentVariables = ref<ModelEnvironmentVariable[]>([])
 const environmentMutationPending = ref(false)
 const unconfirmedEnvironmentPatches = new Map<string, { currentValues: string; snapshotRefreshed: boolean }>()
@@ -1485,6 +1489,8 @@ const reconcileDanglingBoardFocus = (
   })
 }
 const sceneImportInputRef = ref<HTMLInputElement | null>(null)
+const sceneImportPreparing = ref(false)
+const sceneExportPreparing = ref(false)
 const sceneActionsMenuRef = ref<HTMLDetailsElement | null>(null)
 const sceneActionsMenuOpen = ref(false)
 const closeSceneActionsMenu = (restoreFocus = false) => {
@@ -1521,9 +1527,6 @@ const cloneVisibleDeviceNodes = (): DeviceNode[] =>
   deepClone(getVisibleDeviceNodes())
 
 // 画布只展示由用户规则派生的可见连线；模板内部变量保留在 manifest 中，不再生成用户可见节点/边。
-const playbackEdges = computed(() => activePlaybackScene.value
-  ? buildPlaybackEdges(activePlaybackScene.value)
-  : [])
 const renderedCanvasNodes = computed(() => activePlaybackScene.value?.nodes || nodes.value)
 const renderedNodeBounds = computed(() => getNodeBounds(renderedCanvasNodes.value))
 const allEdges = computed(() => activePlaybackScene.value ? playbackEdges.value : edges.value)
@@ -2392,10 +2395,7 @@ const setCanvasZoom = (value: number, options: { preserveCenter?: boolean } = {}
   if (!activePlaybackScene.value && !layoutHydrated.value) canvasStateTouchedBeforeLayout = true
 
   const center = options.preserveCenter ? getVisibleCanvasCenterWorld(frame) : null
-  if (activePlaybackScene.value) {
-    playbackViewportFollowsFit = false
-    playbackCanvasZoom.value = nextZoom
-  }
+  if (activePlaybackScene.value) zoomPlaybackTo(nextZoom)
   else canvasZoom.value = nextZoom
   if (center) {
     panCanvasToWorldCenter(center.x, center.y, frame)
@@ -2521,10 +2521,7 @@ const onCanvasPointerMove = (e: PointerEvent) => {
     x: panOrigin.x + dx,
     y: panOrigin.y + dy
   }
-  if (activePlaybackScene.value) {
-    playbackViewportFollowsFit = false
-    playbackCanvasPan.value = nextPan
-  }
+  if (activePlaybackScene.value) panPlaybackTo(nextPan)
   else canvasPan.value = nextPan
 }
 
@@ -4643,18 +4640,9 @@ const saveEnvironmentVariables = async (
   }
 }
 
-// Portable-scene normalization/validation/canonicalization lives in board/portableScene.ts as
-// pure functions; the codec binds the translator once so rejection messages stay localized.
-const {
-  requireIntegerInRange,
-  assertSceneTemplateCoverage,
-  assertSceneEnvironmentCoverage,
-  assertUniqueSceneDeviceIds,
-  assertSceneReferences,
-  serializeSceneFile,
-  canonicalizeSceneFile,
-  normalizeSceneFile
-} = createSceneCodec(t)
+type SceneCodec = ReturnType<typeof import('./board/portableScene')['createSceneCodec']>
+const loadSceneCodec = async (): Promise<SceneCodec> =>
+  (await import('./board/portableScene')).createSceneCodec(t)
 
 const getReferencedSceneTemplates = (devices: DeviceNode[]) => {
   const names = new Set(devices.map(device => normalizeTemplateLookupName(device.templateName)).filter(Boolean))
@@ -4666,13 +4654,13 @@ const getReferencedSceneTemplates = (devices: DeviceNode[]) => {
     }))
 }
 
-const buildSceneExport = (): PortableSceneFile => {
+const captureSceneForExport = (): BoardSceneModel => {
   const devices = cloneVisibleDeviceNodes()
   const rulesForExport: RuleForm[] = deepClone(rules.value).map(rule => {
     const { id: _id, ...portableRule } = rule
     return portableRule
   })
-  const sceneModel: BoardSceneModel = {
+  return {
     schema: SCENE_FILE_SCHEMA,
     version: SCENE_FILE_VERSION,
     templates: getReferencedSceneTemplates(devices),
@@ -4681,12 +4669,15 @@ const buildSceneExport = (): PortableSceneFile => {
     rules: rulesForExport,
     specs: deepClone(specifications.value)
   }
-  assertUniqueSceneDeviceIds(sceneModel.devices)
-  assertSceneReferences(sceneModel)
-  assertSceneTemplateCoverage(sceneModel)
-  assertSceneEnvironmentCoverage(sceneModel)
-  const portable = canonicalizeSceneFile(sceneModel)
-  normalizeSceneFile(portable)
+}
+
+const buildSceneExport = (sceneModel: BoardSceneModel, codec: SceneCodec): PortableSceneFile => {
+  codec.assertUniqueSceneDeviceIds(sceneModel.devices)
+  codec.assertSceneReferences(sceneModel)
+  codec.assertSceneTemplateCoverage(sceneModel)
+  codec.assertSceneEnvironmentCoverage(sceneModel)
+  const portable = codec.canonicalizeSceneFile(sceneModel)
+  codec.normalizeSceneFile(portable)
   return portable
 }
 
@@ -4703,14 +4694,26 @@ const downloadJsonFile = (filename: string, payload: string | PortableSceneFile)
   URL.revokeObjectURL(url)
 }
 
-const exportScene = () => {
-  if (!ensureBoardDataReady()) return
+const exportScene = async () => {
+  if (sceneExportPreparing.value || !ensureBoardDataReady()) return
+  const ownsBoard = captureBoardRunOwner()
   let scene: PortableSceneFile
+  const catalog = deviceTemplates.value
+  sceneExportPreparing.value = true
   try {
-    scene = buildSceneExport()
+    const snapshot = captureSceneForExport()
+    const codec = await loadSceneCodec().catch(() => {
+      if (ownsBoard()) notifyError(t('app.sceneToolsLoadFailed'))
+      return null
+    })
+    if (!codec) return
+    if (!ownsBoard()) return
+    scene = buildSceneExport(snapshot, codec)
   } catch (error) {
-    notifyError(getSceneErrorMessage(error))
+    if (ownsBoard()) notifyError(getSceneErrorMessage(error))
     return
+  } finally {
+    sceneExportPreparing.value = false
   }
   const serialized = JSON.stringify(scene, null, 2)
   const exportBytes = new Blob([serialized], { type: 'application/json;charset=utf-8' }).size
@@ -4720,7 +4723,7 @@ const exportScene = () => {
   }
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
   downloadJsonFile(`iot-verify-scene-${timestamp}.json`, serialized)
-  const templateCounts = summarizeTemplateUsage(getTemplateUsage(deviceTemplates.value, scene.devices))
+  const templateCounts = summarizeTemplateUsage(getTemplateUsage(catalog, scene.devices))
   notifySuccess(t('app.sceneExportStarted', {
     devices: scene.devices.length,
     variables: scene.environmentVariables.length,
@@ -5017,9 +5020,9 @@ const readBoardReplacementReceipt = async <T,>(
   return null
 }
 
-const currentBoardMatchesScene = (scene: BoardSceneModel): boolean => {
+const currentBoardMatchesScene = (scene: BoardSceneModel, codec: SceneCodec): boolean => {
   try {
-    return JSON.stringify(buildSceneExport()) === JSON.stringify(canonicalizeSceneFile(scene))
+    return JSON.stringify(buildSceneExport(captureSceneForExport(), codec)) === JSON.stringify(codec.canonicalizeSceneFile(scene))
   } catch {
     return false
   }
@@ -5028,7 +5031,8 @@ const currentBoardMatchesScene = (scene: BoardSceneModel): boolean => {
 const savedBatchMatchesScene = (
   saved: Awaited<ReturnType<typeof boardApi.importScene>>,
   scene: BoardSceneModel,
-  catalog: DeviceTemplate[]
+  catalog: DeviceTemplate[],
+  codec: SceneCodec
 ): boolean => {
   try {
     if (!sceneTemplatesCoveredByCatalog(
@@ -5047,8 +5051,8 @@ const savedBatchMatchesScene = (
       rules: saved.rules,
       specs: saved.specs
     }
-    return JSON.stringify(canonicalizeSceneFile(returnedScene))
-      === JSON.stringify(canonicalizeSceneFile(scene))
+    return JSON.stringify(codec.canonicalizeSceneFile(returnedScene))
+      === JSON.stringify(codec.canonicalizeSceneFile(scene))
   } catch {
     return false
   }
@@ -5073,7 +5077,8 @@ const commitSceneReplacement = (saved: Awaited<ReturnType<typeof boardApi.import
 
 const importScene = async (
   scene: BoardSceneModel,
-  admissionGuard?: () => boolean
+  admissionGuard: (() => boolean) | undefined,
+  codec: SceneCodec
 ): Promise<void> => {
   const ownsRequest = captureBoardRunOwner()
   const isAdmitted = () => ownsRequest() && (!admissionGuard || admissionGuard())
@@ -5155,9 +5160,9 @@ const importScene = async (
       const receipt = await readBoardReplacementReceipt(replacementPreview.impactToken, async () => {
         const saved = await boardApi.importScene({
           impactToken: replacementPreview.impactToken,
-          scene: serializeSceneFile(scene)
+          scene: codec.serializeSceneFile(scene)
         })
-        if (!savedBatchMatchesScene(saved, scene, importCatalog)) {
+        if (!savedBatchMatchesScene(saved, scene, importCatalog, codec)) {
           throw new Error('Scene replacement response did not match the requested semantic scene')
         }
         return saved
@@ -5166,7 +5171,7 @@ const importScene = async (
       if (receipt.status !== 'confirmed') {
         if (receipt.status === 'rejected') await showSceneImportError(receipt.error)
         else if (!receipt.snapshotRefreshed) notifyBlocked(t('app.sceneImportOutcomeUnknownRefreshFailed'))
-        else notifyBlocked(t(currentBoardMatchesScene(scene)
+        else notifyBlocked(t(currentBoardMatchesScene(scene, codec)
           ? 'app.sceneImportCurrentMatchesAfterUnconfirmedResponse' : 'app.sceneImportOutcomeUnconfirmedAfterRefresh'))
         return
       }
@@ -5289,6 +5294,9 @@ const handleSceneImportFile = async (event: Event) => {
   const authScopeEpoch = boardAuthScopeEpoch
   const ownsSelection = () => selectionVersion === sceneImportSelectionVersion
     && isCurrentSessionToken(requestToken) && isCurrentBoardAuthScope(authScopeEpoch)
+  const finishPreparation = () => {
+    if (selectionVersion === sceneImportSelectionVersion) sceneImportPreparing.value = false
+  }
   try {
     if (isSceneReplacementInProgress.value) {
       notifyBlocked(t('app.sceneReplacementInProgress'))
@@ -5298,11 +5306,13 @@ const handleSceneImportFile = async (event: Event) => {
       notifyError(t('app.importFileTooLarge', { size: '64 MiB' }))
       return
     }
+    sceneImportPreparing.value = true
     let text: string
     try {
       text = await file.text()
     } catch (error) {
       if (!ownsSelection()) return
+      finishPreparation()
       console.error('Failed to read scene file', error)
       await acknowledgeFailure({
         title: t('app.sceneFileReadFailed'),
@@ -5317,6 +5327,7 @@ const handleSceneImportFile = async (event: Event) => {
     try {
       raw = JSON.parse(text)
     } catch (error) {
+      finishPreparation()
       console.error('Failed to parse scene JSON', error)
       const diagnostic = diagnoseJsonParseError(text, error)
       await acknowledgeFailure({
@@ -5330,10 +5341,17 @@ const handleSceneImportFile = async (event: Event) => {
       })
       return
     }
+    const codec = await loadSceneCodec().catch(() => {
+      if (ownsSelection()) notifyError(t('app.sceneToolsLoadFailed'))
+      return null
+    })
+    if (!codec || !ownsSelection()) return
+    finishPreparation()
     let scene: BoardSceneModel
     try {
-      scene = normalizeSceneFile(raw)
+      scene = codec.normalizeSceneFile(raw)
     } catch (error) {
+      if (!ownsSelection()) return
       console.error('Scene file validation failed', error)
       await acknowledgeFailure({
         title: t('app.sceneImportValidationTitle'),
@@ -5343,8 +5361,9 @@ const handleSceneImportFile = async (event: Event) => {
       })
       return
     }
-    await importScene(scene, ownsSelection)
+    await importScene(scene, ownsSelection, codec)
   } finally {
+    finishPreparation()
     if (input && ownsSelection()) input.value = ''
   }
 }
@@ -5435,13 +5454,7 @@ onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown)
   window.addEventListener('focus', refreshBoardOnForeground)
   document.addEventListener('visibilitychange', refreshBoardOnForeground)
-  taskInboxRefreshTimer = setInterval(() => {
-    if (activeBackgroundTaskCount.value > 0
-      || trackedFuzzTaskIds.value.length > 0
-      || showHistoryPanel.value) {
-      void refreshTaskInboxInBackground()
-    }
-  }, TASK_INBOX_REFRESH_INTERVAL_MS)
+  startTaskInboxPolling()
   const authScopeEpoch = boardAuthScopeEpoch
   await loadBoardAuthScope(authScopeEpoch, {
     hydrateNotifications: true,
@@ -5634,10 +5647,7 @@ const panCanvasToWorldCenter = (worldX: number, worldY: number, frame = getVisib
     x: frame.left + frame.width / 2 - worldX * renderedCanvasZoom.value,
     y: frame.top + frame.height / 2 - worldY * renderedCanvasZoom.value
   }
-  if (activePlaybackScene.value) {
-    playbackViewportFollowsFit = false
-    playbackCanvasPan.value = nextPan
-  }
+  if (activePlaybackScene.value) panPlaybackTo(nextPan)
   else canvasPan.value = nextPan
 }
 
@@ -5855,13 +5865,6 @@ const fitNodesToCanvas = (targetNodes: DeviceNode[] = nodes.value) => {
   canvasPan.value = viewport.pan
 }
 
-const resetPlaybackViewport = () => {
-  playbackViewportFollowsFit = true
-  playbackCanvasFrame = null
-  playbackCanvasZoom.value = 1
-  playbackCanvasPan.value = { x: 0, y: 0 }
-}
-
 // Overview follows the free frame; manual navigation retains its scale and world center.
 watch([
   activePlaybackScene, actionDockViewportWidth, boardViewportHeight, playbackPanelOpen,
@@ -5872,34 +5875,19 @@ watch([
   if (!scene) return
   const frame = getVisibleCanvasFrame()
   if (!frame) return
-  if (!playbackViewportFollowsFit && playbackCanvasFrame) {
-    playbackCanvasPan.value = {
-      x: playbackCanvasPan.value.x + frame.left + frame.width / 2
-        - playbackCanvasFrame.left - playbackCanvasFrame.width / 2,
-      y: playbackCanvasPan.value.y + frame.top + frame.height / 2
-        - playbackCanvasFrame.top - playbackCanvasFrame.height / 2
-    }
-  } else {
-    const viewport = fittedViewportForNodes(scene.nodes)
-    if (!viewport) return
-    playbackCanvasZoom.value = viewport.zoom
-    playbackCanvasPan.value = viewport.pan
-  }
-  playbackCanvasFrame = frame
+  updatePlaybackFrame(frame, () => fittedViewportForNodes(scene.nodes, frame))
 }, { flush: 'post' })
 
 const fitToContent = () => {
   if (isCanvasNavigationLocked.value) return
-  const viewport = fittedViewportForNodes(renderedCanvasNodes.value)
+  const frame = getVisibleCanvasFrame()
+  const viewport = fittedViewportForNodes(renderedCanvasNodes.value, frame)
   if (!viewport) {
     notifyInfo(t('app.noDevicesOnCanvas'))
     return
   }
   if (activePlaybackScene.value) {
-    playbackViewportFollowsFit = true
-    playbackCanvasFrame = getVisibleCanvasFrame()
-    playbackCanvasZoom.value = viewport.zoom
-    playbackCanvasPan.value = viewport.pan
+    fitPlaybackViewport(frame, viewport)
     return
   }
   if (!layoutHydrated.value) canvasStateTouchedBeforeLayout = true
@@ -6292,10 +6280,6 @@ onBeforeUnmount(() => {
   if (recommendationProgressTimer) {
     clearInterval(recommendationProgressTimer)
     recommendationProgressTimer = null
-  }
-  if (taskInboxRefreshTimer) {
-    clearInterval(taskInboxRefreshTimer)
-    taskInboxRefreshTimer = null
   }
   void flushPendingBoardLayout({ silent: true })
   window.removeEventListener('keydown', onGlobalKeydown)
@@ -7910,19 +7894,7 @@ const adoptVerificationRunResult = (result: VerificationResult, submissionSceneC
 }
 
 // Simulation form state (moved from ControlCenter)
-interface AttackRunForm {
-  isAttack: boolean
-  attackMode: AttackScenarioMode
-  attackBudget: number
-  selectedAttackPointKeys: string[]
-}
-
-const simulationForm = reactive<AttackRunForm & {
-  steps: number
-  enablePrivacy: boolean
-  isAsync: boolean
-  saveToHistory: boolean
-}>({
+const simulationForm = reactive<SimulationRunForm>({
   steps: 10,
   isAttack: false,
   attackMode: 'NONE',
@@ -7932,9 +7904,6 @@ const simulationForm = reactive<AttackRunForm & {
   isAsync: true,
   saveToHistory: true
 })
-
-const SIMULATION_STEPS_MIN = 1
-const SIMULATION_STEPS_MAX = 100
 
 const normalizeSimulationStepsControlValue = (value: unknown): number => {
   const numeric = typeof value === 'number' ? value : Number(value)
@@ -7957,10 +7926,7 @@ const commitSimulationStepsInput = (event: Event) => {
 }
 
 // Verification form state (similar to simulation)
-const verificationForm = reactive<AttackRunForm & {
-  enablePrivacy: boolean
-  isAsync: boolean
-}>({
+const verificationForm = reactive<VerificationRunForm>({
   isAttack: false,
   attackMode: 'NONE',
   attackBudget: 1,
@@ -8271,7 +8237,7 @@ const validateAttackBudget = (value: unknown) => {
 }
 
 const validateSimulationSteps = (value: unknown) =>
-  requireIntegerInRange(value, t('app.simulationSteps'), 1, 100)
+  requireIntegerInRange(value, t('app.simulationSteps'), 1, 100, t)
 
 // 异步验证任务状态
 const asyncVerificationTask = ref<{
@@ -8606,7 +8572,6 @@ watch(
 onBeforeUnmount(() => {
   invalidatePaperDomainPreview()
   invalidateFuzzingWorkloadPreview()
-  taskInboxRequests.invalidate()
   verificationHistoryRequests.invalidate()
   simulationHistoryRequests.invalidate()
   fuzzingHistoryRequests.invalidate()
@@ -8634,9 +8599,26 @@ type HistoryLayer = 'tasks' | 'results'
 type HistoryResultFilter = 'all' | 'verification' | 'fuzzing' | 'simulation'
 type HistoryResultSource = Exclude<HistoryResultFilter, 'all'>
 
-const verificationTasks = ref<VerificationTaskSummary[]>([])
-const fuzzingTasks = ref<FuzzingTaskSummary[]>([])
-const simulationTasks = ref<SimulationTaskSummary[]>([])
+const {
+  verification: verificationTasks,
+  simulation: simulationTasks,
+  fuzzing: fuzzingTasks,
+  activeVerification: activeVerificationTasks,
+  activeSimulation: activeSimulationTasks,
+  activeFuzzing: activeFuzzingTasks,
+  loading: loadingTaskHistory,
+  failure: taskInboxError,
+  load: loadTaskInbox,
+  remove: removeTaskSummary,
+  startPolling: startTaskInboxPolling,
+  upsertVerification: upsertVerificationTaskSummary,
+  upsertSimulation: upsertSimulationTaskSummary,
+  upsertFuzzing: upsertFuzzingTaskSummary
+} = useBoardTaskInbox({
+  watchedTaskId: kind => watchedTaskId(kind),
+  reconcileExploration: (tasks, isCurrent) => reconcileTrackedFuzzTasks(tasks, isCurrent),
+  needsBackgroundRefresh: () => trackedFuzzTaskIds.value.length > 0 || showHistoryPanel.value
+})
 const verificationRuns = ref<VerificationRunSummary[]>([])
 const fuzzingRuns = ref<FuzzingRunSummary[]>([])
 const simulationRuns = ref<SimulationTraceSummary[]>([])
@@ -8757,12 +8739,10 @@ const markFuzzingFindingUnavailable = (findingId: number) => {
   unavailableFuzzingFindingIds.add(findingId)
   fuzzingRuns.value = retainKnownFuzzingHistoryAvailability(fuzzingRuns.value)
 }
-const FUZZ_TASK_INBOX_PAGE_SIZE = 100
 const FUZZ_RUN_HISTORY_PAGE_SIZE = 25
 const fuzzingRunsPage = ref(0)
 const fuzzingRunsHasMore = ref(false)
 const loadingMoreFuzzingRuns = ref(false)
-const taskInboxRequests = createPagedRequestCoordinator()
 const verificationHistoryRequests = createPagedRequestCoordinator()
 const simulationHistoryRequests = createPagedRequestCoordinator()
 const fuzzingHistoryRequests = createPagedRequestCoordinator()
@@ -8771,8 +8751,6 @@ let historyPanelIntentEpoch = 0
 let fuzzingHistoryAppendPromise: Promise<boolean> | null = null
 const activeHistoryLayer = ref<HistoryLayer>('results')
 const activeHistoryResultFilter = ref<HistoryResultFilter>('all')
-const loadingTaskHistory = ref(false)
-const taskInboxError = ref<ApiErrorDetails | null>(null)
 const loadingResultHistory = ref(false)
 const pendingTaskActionKeys = ref<Set<string>>(new Set())
 const pendingHistoryDeleteKeys = ref<Set<string>>(new Set())
@@ -8781,9 +8759,6 @@ const historyResultErrors = reactive<Record<HistoryResultSource, ApiErrorDetails
   fuzzing: null,
   simulation: null
 })
-let taskInboxRefreshTimer: ReturnType<typeof setInterval> | null = null
-let taskInboxBackgroundRefreshPromise: Promise<boolean> | null = null
-let taskInboxLoadingEpoch = 0
 let historyResultsLoadingEpoch = 0
 const fuzzRunRecoveryAttempts = new Map<number, number>()
 const fuzzRunRecoveryNextAttemptAt = new Map<number, number>()
@@ -8836,18 +8811,11 @@ const finishHistoryDelete = (key: string) => {
   pendingHistoryDeleteKeys.value = next
 }
 
-const isActiveTaskStatus = (status?: string) => status === 'PENDING' || status === 'RUNNING'
 
 const normalizeTaskProgress = (value?: number | null, fallback = 0): number => {
   const numeric = typeof value === 'number' ? value : fallback
   if (!Number.isFinite(numeric)) return fallback
   return Math.min(100, Math.max(0, Math.round(numeric)))
-}
-
-const taskSummaryTimestamp = (value?: string) => {
-  if (!value) return 0
-  const parsed = new Date(value).getTime()
-  return Number.isNaN(parsed) ? 0 : parsed
 }
 
 const fuzzNotificationStorageKey = () =>
@@ -8987,21 +8955,6 @@ const withUnreadFuzzUnavailablePlaceholders = (runs: FuzzingRunSummary[]): Fuzzi
   return [...placeholders, ...runs]
 }
 
-const mergeTaskSummariesPreservingExcluded = <T extends { id?: number; createdAt?: string }>(
-  current: T[],
-  incoming: T[],
-  excludedIds: number[]
-): T[] => {
-  if (excludedIds.length === 0) return incoming
-  const excluded = new Set(excludedIds)
-  const preserved = current.filter(task => task.id !== undefined && excluded.has(task.id))
-  const merged = [
-    ...preserved,
-    ...incoming.filter(task => task.id === undefined || !excluded.has(task.id))
-  ]
-  return merged.sort((a, b) => taskSummaryTimestamp(b.createdAt) - taskSummaryTimestamp(a.createdAt))
-}
-
 const watchedVerificationTaskIds = computed(() => {
   const taskId = asyncVerificationTask.value.taskId
   return isVerifying.value && asyncVerificationActive.value && taskId ? [taskId] : []
@@ -9037,22 +8990,6 @@ const isWatchedTaskCancellationPending = (kind: RunPanelKind): boolean => {
 const cancellingVerificationTask = computed(() => isWatchedTaskCancellationPending('verification'))
 const cancellingSimulationTask = computed(() => isWatchedTaskCancellationPending('simulation'))
 const cancellingFuzzingTask = computed(() => isWatchedTaskCancellationPending('fuzzing'))
-
-const activeVerificationTasks = computed(() =>
-  verificationTasks.value.filter(task => isActiveTaskStatus(task.status))
-)
-
-const activeSimulationTasks = computed(() =>
-  simulationTasks.value.filter(task => isActiveTaskStatus(task.status))
-)
-
-const activeFuzzingTasks = computed(() =>
-  fuzzingTasks.value.filter(task => isActiveTaskStatus(task.status))
-)
-
-const activeBackgroundTaskCount = computed(() =>
-  activeVerificationTasks.value.length + activeSimulationTasks.value.length + activeFuzzingTasks.value.length
-)
 
 const runningVerificationTask = computed(() => isVerifying.value && asyncVerificationActive.value
   ? verificationTasks.value.find(task => task.id === asyncVerificationTask.value.taskId) : undefined)
@@ -9096,31 +9033,6 @@ const miniTaskItems = computed(() => {
   })
 })
 
-const invalidateTaskInboxRequests = () => {
-  taskInboxRequests.invalidate()
-  taskInboxBackgroundRefreshPromise = null
-  taskInboxLoadingEpoch += 1
-  loadingTaskHistory.value = false
-}
-
-const upsertTaskSummary = <T extends { id?: number },>(tasks: Ref<T[]>, task: Partial<T>) => {
-  if (!task.id) return
-  invalidateTaskInboxRequests()
-  const next = task as T
-  tasks.value = tasks.value.some(item => item.id === task.id)
-    ? tasks.value.map(item => item.id === task.id ? { ...item, ...next } : item)
-    : [next, ...tasks.value]
-}
-
-const upsertVerificationTaskSummary = (task: Partial<VerificationTaskSummary>) =>
-  upsertTaskSummary(verificationTasks, task)
-
-const upsertSimulationTaskSummary = (task: Partial<SimulationTaskSummary>) =>
-  upsertTaskSummary(simulationTasks, task)
-
-const upsertFuzzingTaskSummary = (task: Partial<FuzzingTaskSummary>) =>
-  upsertTaskSummary(fuzzingTasks, task)
-
 const hasCancelledTaskRow = (kind: RunPanelKind, taskId: number): boolean => {
   const tasks = kind === 'verification' ? verificationTasks.value
     : kind === 'simulation' ? simulationTasks.value : fuzzingTasks.value
@@ -9159,37 +9071,18 @@ const applyTaskCancellationStatus = (kind: RunPanelKind, taskId: number, status:
   else upsertFuzzingTaskSummary(update)
 }
 
-type TaskInboxBatch<T> = {
-  tasks: T[]
-  excludedIds: number[]
-}
-
-const fetchVerificationTasks = async (): Promise<TaskInboxBatch<VerificationTaskSummary>> => {
-  const excludedIds = [...watchedVerificationTaskIds.value]
-  const tasks = await boardApi.getTasks(excludedIds)
-  return { tasks: tasks || [], excludedIds }
-}
-
-const fetchSimulationTasks = async (): Promise<TaskInboxBatch<SimulationTaskSummary>> => {
-  const excludedIds = [...watchedSimulationTaskIds.value]
-  const tasks = await simulationApi.getTasks(excludedIds)
-  return { tasks: tasks || [], excludedIds }
-}
-
 const reconcileTrackedFuzzTasks = async (
   tasks: FuzzingTaskSummary[],
-  excludedIds: number[],
-  isCurrent: () => boolean
+  isCurrent: (taskId?: number) => boolean
 ) => {
   if (!isCurrent()) return
   const unavailableTaskIds: number[] = []
-  tasks.filter(task => isActiveTaskStatus(task.status)).forEach(task => trackFuzzTask(task.id))
-  const excluded = new Set(excludedIds)
+  tasks.filter(task => isCurrent(task.id) && isActiveTaskStatus(task.status)).forEach(task => trackFuzzTask(task.id))
   const byId = new Map(tasks.map(task => [task.id, task]))
   const completedCandidates: Array<{ taskId: number; task?: FuzzingTaskSummary }> = []
 
   for (const taskId of [...trackedFuzzTaskIds.value]) {
-    if (excluded.has(taskId)) continue
+    if (!isCurrent(taskId)) continue
     const task = byId.get(taskId)
     if (task && isActiveTaskStatus(task.status)) continue
     if (task?.status === 'CANCELLED') {
@@ -9216,9 +9109,8 @@ const reconcileTrackedFuzzTasks = async (
       // absent because the inbox is paged. Resolve status before treating absence as completion.
       if (!resolvedTask) {
         resolvedTask = await fuzzingApi.getTask(taskId)
-        if (!isCurrent()) return
       }
-      if (!isCurrent() || isActiveTaskStatus(resolvedTask.status)) return
+      if (!isCurrent(taskId) || isActiveTaskStatus(resolvedTask.status)) return
       if (resolvedTask.status === 'CANCELLED') {
         untrackFuzzTask(taskId)
         return
@@ -9233,7 +9125,7 @@ const reconcileTrackedFuzzTasks = async (
         return
       }
       const run = await loadFuzzRunSingleFlight(taskId, resolvedTask.runId ?? taskId)
-      if (!isCurrent()) return
+      if (!isCurrent(taskId)) return
       clearFuzzRunRecoveryState(taskId)
       markFuzzNotificationUnread({
         taskId,
@@ -9244,7 +9136,7 @@ const reconcileTrackedFuzzTasks = async (
         createdAt: run.completedAt
       })
     } catch (error: any) {
-      if (!isCurrent()) return
+      if (!isCurrent(taskId)) return
       if (!resolvedTask && error?.response?.status === 404) {
         untrackFuzzTask(taskId)
         return
@@ -9280,66 +9172,6 @@ const reconcileTrackedFuzzTasks = async (
   if (isCurrent() && unavailableTaskIds.length > 0) {
     notifyError(t('app.fuzzTrackedRunsUnavailable', { count: unavailableTaskIds.length }))
   }
-}
-
-const fetchFuzzingTasks = async (): Promise<TaskInboxBatch<FuzzingTaskSummary>> => {
-  const excludedIds = [...watchedFuzzingTaskIds.value]
-  const tasks = await fuzzingApi.getTasks(excludedIds, 0, FUZZ_TASK_INBOX_PAGE_SIZE)
-  return { tasks: tasks || [], excludedIds }
-}
-
-// Only a current, applied read can acknowledge unread task failures.
-const loadTaskInbox = async (
-  options: { showLoading?: boolean } = {}
-): Promise<boolean> => {
-  if (boardLifecycleDisposed) return false
-  const showLoading = options.showLoading ?? true
-  const token = taskInboxRequests.beginReplace()
-  const loadingEpoch = ++taskInboxLoadingEpoch
-  const isCurrent = () => taskInboxRequests.isCurrent(token)
-  const read = async <T extends { id?: number; createdAt?: string },>(
-    request: Promise<TaskInboxBatch<T>>, rows: Ref<T[]>,
-    reconcile?: (tasks: T[], excludedIds: number[], isCurrent: () => boolean) => Promise<void>
-  ) => {
-    const { tasks, excludedIds } = await request
-    if (!isCurrent()) return
-    rows.value = mergeTaskSummariesPreservingExcluded(rows.value, tasks, excludedIds)
-    if (reconcile) await reconcile(tasks, excludedIds, isCurrent)
-  }
-  if (showLoading) loadingTaskHistory.value = true
-  try {
-    const results = await Promise.allSettled([
-      read(fetchVerificationTasks(), verificationTasks),
-      read(fetchSimulationTasks(), simulationTasks),
-      read(fetchFuzzingTasks(), fuzzingTasks, reconcileTrackedFuzzTasks)
-    ])
-    if (!isCurrent()) return false
-    const failure = results.find(result => result.status === 'rejected')
-    if (failure) throw failure.reason
-    taskInboxError.value = null
-    return true
-  } catch (e: any) {
-    if (!isCurrent()) return false
-    console.error('Failed to load async tasks:', e)
-    taskInboxError.value = errorDetails(e)
-    return false
-  } finally {
-    if (loadingEpoch === taskInboxLoadingEpoch) loadingTaskHistory.value = false
-    taskInboxRequests.finish(token)
-  }
-}
-
-const refreshTaskInboxInBackground = (): Promise<boolean> => {
-  if (boardLifecycleDisposed) return Promise.resolve(false)
-  if (taskInboxBackgroundRefreshPromise) return taskInboxBackgroundRefreshPromise
-  const refresh = loadTaskInbox({ showLoading: false })
-  taskInboxBackgroundRefreshPromise = refresh
-  void refresh.finally(() => {
-    if (taskInboxBackgroundRefreshPromise === refresh) {
-      taskInboxBackgroundRefreshPromise = null
-    }
-  })
-  return refresh
 }
 
 const isHistoryResultErrorVisible = (source: HistoryResultSource): boolean =>
@@ -9930,13 +9762,8 @@ const dismissBoardTask = (kind: RunPanelKind, taskId: number) => withTaskActionL
       return
     }
 
-    invalidateTaskInboxRequests()
-    if (kind === 'verification') {
-      verificationTasks.value = verificationTasks.value.filter(task => task.id !== taskId)
-    } else if (kind === 'simulation') {
-      simulationTasks.value = simulationTasks.value.filter(task => task.id !== taskId)
-    } else {
-      fuzzingTasks.value = fuzzingTasks.value.filter(task => task.id !== taskId)
+    removeTaskSummary(kind, taskId)
+    if (kind === 'fuzzing') {
       clearFuzzNotifications(undefined, taskId)
       untrackFuzzTask(taskId)
     }
@@ -10481,9 +10308,25 @@ const showFixDialog = ref(false)
 const fixTraceId = ref<number | null>(null)
 const fixViolatedSpecId = ref<string>('')
 const fixViolatedSpecName = ref<string>('')
+const fixDialogOpener = shallowRef<HTMLElement | null>(null)
+const getFixDialogOpener = () => fixDialogOpener.value
+const isFixDialogVisible = () => showFixDialog.value
+const fixDialogLoading = computed(() => showFixDialog.value && !FixResultDialog.value)
+let fixDialogLoadGeneration = 0
+
+const cancelPendingFixDialog = () => {
+  fixDialogLoadGeneration += 1
+  showFixDialog.value = false
+}
+
+watch([currentAuthUserId, () => authState.token], () => {
+  if (fixDialogLoading.value) cancelPendingFixDialog()
+})
 
 // 打开 Fix 弹窗
-const openFixDialog = (traceId: number, violatedSpecId: string, name: string) => {
+const openFixDialog = async (traceId: number, violatedSpecId: string, name: string) => {
+  if (fixDialogLoading.value) return
+  fixDialogOpener.value = document.activeElement instanceof HTMLElement ? document.activeElement : null
   if (fixResultDialogRef.value?.canOpenTrace?.(traceId) === false) {
     notifyBlocked(t('app.fixTraceSwitchBlockedByActiveSearch'))
     showFixDialog.value = true
@@ -10494,6 +10337,18 @@ const openFixDialog = (traceId: number, violatedSpecId: string, name: string) =>
   fixViolatedSpecName.value = name
   dismissCompletionNotifications()
   showFixDialog.value = true
+  if (FixResultDialog.value) return
+  const generation = ++fixDialogLoadGeneration
+  const ownsBoard = captureBoardRunOwner()
+  const ownsOpen = () => ownsBoard() && generation === fixDialogLoadGeneration && showFixDialog.value
+  try {
+    const { default: dialog } = await loadFixResultDialog()
+    if (ownsOpen()) FixResultDialog.value = dialog
+  } catch {
+    if (!ownsOpen()) return
+    cancelPendingFixDialog()
+    notifyError(t('app.boardSurfaceLoadFailed'))
+  }
 }
 
 const verificationRepairBlocks = ref(new Map<number, VerificationRepairBlock>())
@@ -10747,28 +10602,15 @@ const openSimulationAnimationFromSavedStates = (adoptRunAddress = true) => {
 }
 
 const startPlayback = (source: BoardPlaybackSource, initialStateIndex: number): boolean => {
-  const scene = source.kind === 'simulation' ? source.result.playbackScene : source.trace.playbackScene
-  if (!scene) {
-    notifyError(t('app.playbackSnapshotUnavailable'))
-    return false
-  }
-  void refreshCurrentBoardModelFingerprints()
-  resetPlaybackViewport()
-  playbackTerminalTab.value = 'changes'
-  playbackPanelOpen.value = true
-  boardPanels.control.collapsed = true
-  boardPanels.inspector.collapsed = true
-  activePlayback.value = { ...source, scene: deepClone(scene) }
-  goToState(initialStateIndex)
-  return true
-}
-
-const closePlayback = () => {
-  if (!activePlayback.value) return false
-  stopPlayback()
-  activePlayback.value = null
-  resetPlaybackViewport()
-  return true
+  const started = openPlayback(source, initialStateIndex, () => {
+    void refreshCurrentBoardModelFingerprints()
+    playbackTerminalTab.value = 'changes'
+    playbackPanelOpen.value = true
+    boardPanels.control.collapsed = true
+    boardPanels.inspector.collapsed = true
+  })
+  if (!started) notifyError(t('app.playbackSnapshotUnavailable'))
+  return started
 }
 
 // Navigation owns its incoming address. Only dismissal clears the replay's link.
@@ -11004,23 +10846,6 @@ watch([isCanvasNavigationLocked, isModelPlaybackActive], ([locked, playback], [,
 })
 
 
-const activePlaybackStates = computed<TraceState[]>(() =>
-  simulationPlaybackResult.value?.states ?? currentTrace.value?.states ?? []
-)
-const totalStates = computed(() => activePlaybackStates.value.length)
-const {
-  selectedStateIndex: activePlaybackStateIndex,
-  isPlaying: isPlaybackPlaying,
-  seek: goToState,
-  stop: stopPlayback,
-  toggle: togglePlayback
-} = usePlaybackCursor(totalStates)
-const activePlaybackState = computed(() => activePlaybackStates.value[activePlaybackStateIndex.value])
-const highlightedTrace = computed(() => activePlaybackState.value ? {
-  states: activePlaybackStates.value,
-  selectedStateIndex: activePlaybackStateIndex.value
-} : null)
-
 let playbackFocusFallbackId = 'open-verification-panel'
 watch(activePlaybackKind, kind => {
   if (!kind) return
@@ -11040,136 +10865,10 @@ const {
     && !isResultSurfaceVisible.value && !isWorkflowPanelOpen.value }
 )
 
-const canvasHighlightedTrace = computed(() => {
-  const trace = highlightedTrace.value
-  if (!trace) return null
-
-  // The active playback source owns all violation evidence.
-  const violatedSpec = currentTrace.value?.violatedSpec
-  const violationDeviceIds = [...new Set([
-    ...(violatedSpec?.devices || []).map(device => device.deviceId),
-    ...[violatedSpec?.aConditions, violatedSpec?.ifConditions, violatedSpec?.thenConditions]
-      .flatMap(conditions => (conditions || []).map(condition => condition.deviceId))
-  ].filter((deviceId): deviceId is string => !!deviceId))]
-
-  return {
-    ...trace,
-    violationStateIndex: counterexampleViolationStep.value,
-    violationStateIndexes: counterexampleViolationSteps.value,
-    violationDeviceIds
-  }
-})
-
-const activePlaybackDevices = computed(() => activePlaybackState.value?.devices || [])
-const activePlaybackEnvironmentVariables = computed(() => activePlaybackState.value?.envVariables || [])
-const activePlaybackCompromisedAutomationLinks = computed(() => activePlaybackState.value?.compromisedAutomationLinks || [])
-
-const bundledPlaybackDeviceIds = computed(() => activePlaybackDevices.value
-  .filter(hasFrozenBundledTokenSource)
-  .map(device => device.deviceId))
-
-const bundledPlaybackEnvironmentNames = computed(() => activePlaybackEnvironmentVariables.value
-  .filter(hasFrozenBundledTokenSource)
-  .map(variable => variable.name))
-
 const formatPlaybackEnvironmentModelToken = (name: string, value: unknown): string =>
   bundledPlaybackEnvironmentNames.value.includes(name)
     ? formatBundledModelToken(value)
     : String(value ?? '')
-
-const activePlaybackChanges = computed<PlaybackDeviceChange[]>(() => {
-  if (!activePlaybackKind.value || activePlaybackStateIndex.value <= 0) return []
-  const currentState = activePlaybackStates.value[activePlaybackStateIndex.value]
-  const previousState = activePlaybackStates.value[activePlaybackStateIndex.value - 1]
-  if (!currentState?.devices || !previousState?.devices) return []
-
-  return currentState.devices
-    .map(device => {
-      const previous = previousState.devices?.find(candidate =>
-        normalizePlaybackDeviceId(candidate.deviceId) === normalizePlaybackDeviceId(device.deviceId)
-      )
-      return playbackDeviceChangeDetails(device, previous)
-    })
-    .filter((change): change is PlaybackDeviceChange => change !== null)
-})
-
-const activePlaybackEnvironmentChanges = computed<PlaybackEnvironmentChange[]>(() => {
-  if (!activePlaybackKind.value || activePlaybackStateIndex.value <= 0) return []
-  const currentState = activePlaybackStates.value[activePlaybackStateIndex.value]
-  const previousState = activePlaybackStates.value[activePlaybackStateIndex.value - 1]
-  return playbackEnvironmentChangeDetails(currentState?.envVariables, previousState?.envVariables)
-})
-
-const activePlaybackTriggeredRules = computed<TraceTriggeredRule[]>(() =>
-  activePlaybackState.value?.triggeredRules || [])
-
-const activeFuzzingStepInputEvents = computed<Array<FuzzingInputEvent & { targetLabel?: string }>>(() => {
-  const finding = activeFuzzingFinding.value
-  if (!finding) return []
-  const state = activePlaybackStates.value[activePlaybackStateIndex.value]
-  return finding.inputEvents
-    .filter(event => event.step === activePlaybackStateIndex.value)
-    .map(event => {
-      if (event.kind !== 'DEVICE_VARIABLE' && event.kind !== 'DEVICE_STATE') return event
-      const device = state?.devices?.find(candidate =>
-        normalizePlaybackDeviceId(candidate.deviceId) === normalizePlaybackDeviceId(event.targetId))
-      return { ...event, targetLabel: device?.deviceLabel || event.targetId }
-    })
-})
-
-const activePlaybackAnimatedEdgeCount = computed(() => {
-  let animated = 0
-  for (const state of buildTraceEdgePlaybackStates(allEdges.value, highlightedTrace.value).values()) {
-    if (state.shouldAnimate) animated++
-  }
-  return animated
-})
-
-// ============================================================================
-// Loop handling for infinite counterexamples (liveness violations)
-// ============================================================================
-
-/**
- * Liveness properties (templateId 2, 5, 6) are refuted by infinite paths (lasso counterexamples).
- *
- * Template semantics (from docs/architecture/spec-templates.md):
- * - Template 2 (Eventually/AF): A eventually holds on all paths
- * - Template 5 (Response/AG(IF->AF(THEN))): After IF, THEN eventually holds
- * - Template 6 (Persistence/G(IF->FG(THEN))): After IF, THEN holds persistently
- *
- * Safety properties (1, 3, 4, 7) are refuted by finite paths, so a loop marker there
- * means NuSMV terminated with a cycle but the fault is still a single state.
- */
-const LIVENESS_TEMPLATES = new Set(['2', '5', '6'])
-
-/**
- * Whether the current trace is a liveness violation (infinite counterexample).
- *
- * Used to determine the wording of the loop-back explanation: for liveness, the cycle
- * *is* the violation (the required state is never reached); for safety with a loop,
- * the fault is a single state and the loop is incidental.
- */
-const activePlaybackIsLivenessViolation = computed(() => {
-  if (!isTracePlaybackActive.value) return false
-  return LIVENESS_TEMPLATES.has(String(currentTrace.value?.violatedSpec?.templateId))
-})
-
-const playbackLoopRange = computed(() => findPlaybackLoopRange(activePlaybackStates.value))
-const activePlaybackLoopRange = computed(() => {
-  const range = playbackLoopRange.value
-  // The explanation uses state numbers. The canvas and rail use indices.
-  return range && { start: range.start + 1, end: range.end + 1 }
-})
-
-/**
- * Whether the current playback step is the loop-back state.
- *
- * When true, the PlaybackChangesPanel explains the cycle instead of describing this step like any other.
- * On a one-state cycle that displaces the generic "no observable changes" message, because there the
- * absence of changes *is* the state's meaning; on a longer cycle the step carries real changes and the
- * explanation is what stops it from reading as the path continuing.
- */
-const activePlaybackIsLoopBackState = computed(() => activePlaybackState.value?.loopBack === true)
 
 const isLiveBoardEditorVisible = computed(() =>
   templateInstanceDialogVisible.value ||
@@ -11390,173 +11089,9 @@ const dismissDeletedRunSurfaces = ({ kind, runId }: BoardRunTarget) => {
   if (ownsLink) clearRunDeepLink()
 }
 
-/**
- * Which step of the counterexample is the violation.
- *
- * A verification counterexample had no violation marker at all. The `★` on the rail marks the *selected*
- * state — it is the cursor — and the `!` came only from `activeFuzzingFinding.firstViolationStep`, which
- * exploration sets and NuSMV never does. Two independent reviews read the cursor as the verdict: "the
- * final state is also marked only by a star, without a clear 'violation' label". For the one screen whose
- * entire purpose is to show *how* a design fails, that is the central fact left unstated.
- *
- * It does not need a new backend field, because the trace's structure already answers it. Verification
- * emits the **positive** specification — `SmvGenerator.buildSmvContent` hard-codes a null
- * `ParameterizationConfig`, and only that null forks to `specBuilder.build`; the negated form
- * (`buildNegated`) is reached solely through the fix/parameterization strategies, which read it as a
- * satisfiability bit and parse no trace from it. So what a client sees is NuSMV's counterexample to
- * `AG(...)`, which is a path *ending* at the state that breaks it.
- *
- * Templates 1, 3, 4 and 7 therefore all put the violation on the last state. Measured on NuSMV 2.7.1
- * across 21 falsifying models in two independent passes (5 + 16, deterministic non-response,
- * nondeterministic response, bounded step counter, branching successors, enumerated device states, the
- * submodule shape the generator emits, trigger-in-initial-state, and trigger-at-loop-entry): for
- * template 4 the trigger sits at index n and the violating successor at n+1, and n+1 is always the final
- * printed state — the trace never stops at the trigger. Template 4 was
- * excluded here on the reasoning that its witness ends where the trigger holds, which describes the
- * *negated* form (`EF(a & EX(!b))`); for a violating model that formula is **true**, so NuSMV prints no
- * trace for it at all, and no user ever sees one. Two things independently agree that n+1 is the
- * violation: `FuzzModel.evaluate` returns `step + 1` for template 4, and
- * `docs/architecture/fuzzing-flow.md` §"Supported finite semantics" states "State `n+1` where `IF` held
- * at `n` and `THEN` is false at `n+1`". Excluding it left 13 of the 42 specs in the shipped scenes — the
- * most common template, and the one the acceptance demo violates under attack mode — replaying with no
- * violation marked anywhere.
- *
- * Template 2 stays out: it negates to `EG(!A)`, whose witness is an infinite path on which A never holds,
- * so its fault is a cycle and it belongs to `LIVENESS_TEMPLATES` below.
- *
- * One shape to know when reading a trace by eye: when the violating successor differs from the trigger in
- * no variable (a frozen actuator, a self-loop), NuSMV's delta encoding prints its header with zero value
- * lines. That reads as truncation and is not — `SmvTraceParser.materializeCompleteState` merges it
- * forward, and `show_traces -v 1` confirms the full valuation is there. 8 of the 16 measured traces had
- * that shape.
- */
-const LAST_STATE_VIOLATION_TEMPLATES = new Set(['1', '3', '4', '7'])
-
-/**
- * Single violation step index for safety counterexamples, or undefined for liveness.
- * Used to mark one step on the rail and emphasize devices on the canvas.
- */
-const counterexampleViolationStep = computed<number | undefined>(() => {
-  // An exploration finding reports its own step; that is authoritative and takes precedence.
-  if (activeFuzzingFinding.value?.firstViolationStep !== undefined) {
-    return activeFuzzingFinding.value.firstViolationStep
-  }
-  const trace = currentTrace.value
-  const templateId = trace?.violatedSpec?.templateId
-  if (!trace || !templateId) return undefined
-
-  // Liveness templates do not mark a single violation step; the entire cycle is the fault.
-  if (LIVENESS_TEMPLATES.has(String(templateId))) {
-    return undefined
-  }
-
-  // Safety templates: the last state is the violation step.
-  if (LAST_STATE_VIOLATION_TEMPLATES.has(String(templateId))) {
-    const count = trace.states?.length || 0
-    // Template 4 needs two states to *be* a violation — a trigger and the successor that fails to
-    // respond — so a single-state trace claiming it is inconsistent evidence, not a violation at state 0.
-    // Marking state 0 there would name the trigger as the fault, which is the error the exclusion this
-    // set used to carry was guarding against. Templates 1/3/7 have no such floor: an initial state can
-    // break `AG(p)` on its own.
-    const floor = String(templateId) === '4' ? 2 : 1
-    return count >= floor ? count - 1 : undefined
-  }
-
-  return undefined
-})
-
-const playbackChangeProps = computed(() => {
-  const kind = activePlaybackKind.value
-  if (!kind) return null
-  const violationStep = counterexampleViolationStep.value
-  return {
-    kind,
-    changes: activePlaybackChanges.value,
-    environmentChanges: activePlaybackEnvironmentChanges.value,
-    triggeredRules: activePlaybackTriggeredRules.value,
-    currentRuleIds: currentBoardRuleIds.value,
-    animatedEdgeCount: activePlaybackAnimatedEdgeCount.value,
-    stateNumber: activePlaybackStateIndex.value + 1,
-    totalStates: activePlaybackStates.value.length,
-    inputEvents: activeFuzzingStepInputEvents.value,
-    bundledDeviceIds: bundledPlaybackDeviceIds.value,
-    bundledEnvironmentNames: bundledPlaybackEnvironmentNames.value,
-    violationStateNumber: violationStep === undefined ? undefined : violationStep + 1,
-    isLoopBackState: activePlaybackIsLoopBackState.value,
-    loopRange: activePlaybackLoopRange.value,
-    isLivenessViolation: activePlaybackIsLivenessViolation.value
-  }
-})
-
-/**
- * All violation step indices for liveness counterexamples (the entire cycle), or
- * an array containing the single violation step for safety templates.
- * Used by the canvas to emphasize devices across multiple states.
- */
-const counterexampleViolationSteps = computed<number[]>(() => {
-  const trace = currentTrace.value
-  const templateId = trace?.violatedSpec?.templateId
-  if (!trace || !templateId) return []
-
-  // Exploration finding: single step
-  if (activeFuzzingFinding.value?.firstViolationStep !== undefined) {
-    return [activeFuzzingFinding.value.firstViolationStep]
-  }
-
-  // Liveness templates: mark every step in the cycle
-  if (LIVENESS_TEMPLATES.has(String(templateId))) {
-    const range = playbackLoopRange.value
-    if (!range) return []
-
-    // Return all indices from start to end (inclusive)
-    const steps: number[] = []
-    for (let i = range.start; i <= range.end; i++) {
-      steps.push(i)
-    }
-    return steps
-  }
-
-  // Safety templates: single last state. Read from the step computed rather than recomputing it, so the
-  // canvas emphasis and the rail marker cannot disagree — they had two copies of the last-state rule, and
-  // template 4's minimum-length floor would have had to be added to both.
-  if (LAST_STATE_VIOLATION_TEMPLATES.has(String(templateId))) {
-    const step = counterexampleViolationStep.value
-    return step === undefined ? [] : [step]
-  }
-
-  return []
-})
-
-/**
- * The violation word this rail step carries, or `null` for an ordinary step.
- *
- * Reads `counterexampleViolationSteps`, the same set the canvas emphasis reads, because a liveness
- * counterexample has no single failing step: templates 2/5/6 are refuted by an infinite lasso path, so
- * `counterexampleViolationStep` is `undefined` for them by design and the rail — which tested only that
- * singular step — marked nothing at all. The canvas lit up every device in the cycle and the changes panel
- * explained the loop, while the one surface whose job is to show *where* in the path the failure lives
- * showed only the cursor star. That is the same silence template 4 had, in the branch that fix did not
- * reach. Measured on NuSMV 2.7.1 with the generator's own template-5 shape, `AG(motion -> AF(light))`
- * over a non-responding model: a 6-state counterexample whose cycle is states 5–6, so two steps to mark
- * and none marked. Five of the 42 specs in the shipped scenes are template 5, including the away-mode
- * unlock scene this file's emphasis test already cites as a measured liveness counterexample.
- *
- * The cycle gets its own word rather than repeating "Violation" on each of its states, which would read
- * as several separate faults instead of one cycle that is the fault.
- */
-const traceStateViolationLabel = (index: number): string | null => {
-  if (counterexampleViolationStep.value === index) {
-    return activeFuzzingFinding.value ? t('app.fuzzFirstViolation') : t('app.traceViolationHere')
-  }
-  return counterexampleViolationSteps.value.includes(index) ? t('app.traceViolationCycle') : null
-}
-
-const getTraceStateAriaLabel = (index: number) => {
-  const base = `${t('app.traceVisualization.state', { index: index + 1 })} (${index + 1}/${totalStates.value})`
-  // The badge, marker hint and accessible name share the violation wording.
-  const label = traceStateViolationLabel(index)
-  return label ? `${base}, ${label}` : base
-}
+const playbackChangeProps = computed(() => replayChangeProps.value && ({
+  ...replayChangeProps.value, currentRuleIds: currentBoardRuleIds.value
+}))
 
 const deliverVerificationRunResult = (result: VerificationResult, submissionSceneChanges: number): RunPresentation => {
   const presentation = completeRunPresentation('verification')
@@ -11591,7 +11126,9 @@ const submitBackgroundTask = async <T extends { id: number },>(
 ): Promise<{ taskId: number; task: T | null } | null> => {
   try {
     const task = await submit()
-    return ownsRun() ? { taskId: task.id, task } : null
+    if (!ownsRun()) return null
+    publishBoardInvalidation(currentAuthUserId.value, 'manual', 'tasks')
+    return { taskId: task.id, task }
   } catch (error: unknown) {
     if (!ownsRun()) return null
     const failure = error as {
@@ -11974,15 +11511,8 @@ const readWatchedTaskStatus = async <T,>(
     ensureActiveWatchedTaskPoll(kind, taskId, expectedEpoch)
     if ((error as { response?: { status?: unknown } } | null)?.response?.status !== 404) throw error
 
-    invalidateTaskInboxRequests()
-    if (kind === 'verification') {
-      verificationTasks.value = verificationTasks.value.filter(item => item.id !== taskId)
-    } else if (kind === 'simulation') {
-      simulationTasks.value = simulationTasks.value.filter(item => item.id !== taskId)
-    } else {
-      fuzzingTasks.value = fuzzingTasks.value.filter(item => item.id !== taskId)
-      untrackFuzzTask(taskId)
-    }
+    removeTaskSummary(kind, taskId)
+    if (kind === 'fuzzing') untrackFuzzTask(taskId)
     throw Object.assign(new Error(t('app.taskNoLongerAvailable')), { code: 'TASK_STATUS_GONE' })
   }
 }
@@ -12406,31 +11936,10 @@ const showCanvasEmptyState = computed(() =>
   && !isResultSurfaceVisible.value
   && !isWorkflowPanelOpen.value
 )
-const verificationGenerationWarningCounts = computed(() => getGenerationWarningCounts(verificationResult.value))
-const verificationGenerationIssues = computed(() => getGenerationIssues(verificationResult.value))
-const verificationCheckLogs = computed(() => verificationResult.value?.checkLogs || [])
-
-/**
- * Whether this run's checked model can actually be downloaded.
- *
- * Two independent conditions, and the control is disabled-with-reason rather than hidden when either
- * fails: a preview-only run is not addressable (no persisted run id), and a run persisted before the
- * model was stored holds none. Gating on the id alone offered a download that 404s; hiding the button
- * instead of disabling it is what made the whole feature look absent.
- */
-const verificationRunSmvAvailable = computed(() =>
-  verificationResult.value?.hasSmvModel === true
-  && typeof verificationResult.value?.historyPersistence?.runId === 'number')
-
-/** The same two conditions for a simulation trajectory; see `verificationRunSmvAvailable`. */
+// Model availability needs both a saved run address and server-confirmed content.
 const simulationRunSmvAvailable = computed(() =>
   simulationPlaybackResult.value?.hasSmvModel === true
   && typeof simulationPlaybackResult.value?.historyPersistence.runId === 'number')
-
-// The mapping lives in `board/smvUnavailableReason.ts` (a pure rule, unit-tested there); these only
-// bind it to the two result refs.
-const verificationSmvUnavailableReason = computed(() =>
-  smvUnavailableReasonKey(verificationResult.value?.historyPersistence))
 
 const simulationSmvUnavailableReason = computed(() =>
   smvUnavailableReasonKey(simulationPlaybackResult.value?.historyPersistence))
@@ -12454,97 +11963,7 @@ const downloadCurrentSimulationRunSmv = () => {
   if (typeof runId !== 'number') return
   void downloadSimulationTraceSmv(runId)
 }
-const verificationSpecResultSummary = computed(() => {
-  const results = (verificationResult.value?.specResults || []).map(result => {
-    const interpretation = presentSpecificationResult(result, t)
-    return {
-      ...result,
-      ...interpretation,
-      presentation: result.outcome === 'SATISFIED' && interpretation.triggerWarning
-        ? {
-            borderClass: 'board-border-subtle',
-            badgeClass: 'board-surface-warning board-text-warning',
-            icon: 'report',
-            label: t(result.antecedentReachability === 'UNREACHABLE'
-              ? 'household.triggerUnreachable' : 'household.triggerUnknown')
-          }
-        : result.outcome === 'SATISFIED'
-        ? {
-            borderClass: 'board-border-subtle',
-            badgeClass: 'board-surface-success board-text-success',
-            icon: 'check_circle',
-            label: t('app.specSatisfied')
-          }
-        : result.outcome === 'VIOLATED'
-          ? {
-              borderClass: 'board-border-subtle',
-              badgeClass: 'board-surface-danger board-text-danger',
-              icon: 'error',
-              label: t('app.specViolated')
-            }
-          : {
-              borderClass: 'board-border-subtle',
-              badgeClass: 'board-surface-warning board-text-warning',
-              icon: 'help',
-              label: t('app.specInconclusive')
-            }
-    }
-  })
-  const satisfied = results.filter(result => result.outcome === 'SATISFIED').length
-  const violated = results.filter(result => result.outcome === 'VIOLATED').length
-  const inconclusive = results.filter(result => result.outcome === 'INCONCLUSIVE').length
-  return {
-    results,
-    total: results.length,
-    satisfied,
-    violated,
-    inconclusive,
-    triggerWarnings: countResponseTriggerWarnings(results)
-  }
-})
-const verificationEvidenceGroups = computed(() => groupVerificationEvidence(
-  verificationSpecResultSummary.value.results, verificationResult.value?.traces || []
-))
-/**
- * The headline violation count, taking whichever source claims more.
- *
- * `Math.max` looks like defensive padding and is not. A fresh run cannot make traces exceed violated
- * specifications — `VerificationServiceImpl` builds at most one trace per violated spec, inside the
- * `!passed` branch — so on that path the max always returns `violated` and the second operand is inert.
- * It earns its place on the *history* path: `buildVerificationResultFromRun` takes traces as an argument
- * and reads `specResults` off the stored run row, so a row whose per-specification results are missing or
- * empty yields `violated: 0` beside counterexamples the user can see and replay. Reporting "no
- * violations" there would contradict the evidence on screen.
- *
- * The reverse direction is the shortfall below, which is a real and expected state rather than a
- * data-loss symptom: NuSMV can refute a specification without returning a counterexample this parser can
- * replay.
- */
-const verificationViolationCount = computed(() =>
-  Math.max(verificationSpecResultSummary.value.violated, verificationResult.value?.traces?.length || 0)
-)
-
-/**
- * How many violated specifications produced no replayable counterexample.
- *
- * The two numbers come from independent sources — the backend counts `specResults` with
- * `outcome == VIOLATED`, while a trace exists only where NuSMV returned a *parseable* counterexample —
- * so they can legitimately disagree, and the product already names that state
- * (`someViolationsHaveNoReplayableCounterexample`). Run history rendered it; this dialog did not, and
- * this dialog is where a user lands the instant a run finishes. "Violated: 2" beside one counterexample,
- * or beside none at all, reads either as the tool having lost the evidence or as one violation not being
- * real.
- *
- * Scoped to a VIOLATED verdict on purpose: an INCONCLUSIVE run also has fewer traces than specifications
- * and has its own notice for exactly that, so counting it here would state the same thing twice in
- * different words.
- */
-const verificationEvidenceShortfall = computed(() => {
-  if (getVerificationOutcome(verificationResult.value) !== 'VIOLATED') return 0
-  const violated = verificationSpecResultSummary.value.violated
-  const replayable = verificationResult.value?.traces?.length || 0
-  return Math.max(0, violated - replayable)
-})
+const verificationViolationCount = computed(() => countVerificationFailures(verificationResult.value))
 const verificationUnsafeDetail = computed(() =>
   verificationViolationCount.value > 0
     ? t('app.foundViolations', { count: verificationViolationCount.value })
@@ -12595,12 +12014,13 @@ const verificationResultStatus = computed(() => {
     }
   }
 
-  if (outcome === 'SATISFIED' && verificationSpecResultSummary.value.triggerWarnings > 0) {
+  const triggerWarnings = countResponseTriggerWarnings(verificationResult.value?.specResults ?? [])
+  if (outcome === 'SATISFIED' && triggerWarnings > 0) {
     return {
       ...verificationVerdictTone('warning'),
       icon: 'report',
       title: t('household.coverageTitle'),
-      detail: t('household.coverageDetail', { count: verificationSpecResultSummary.value.triggerWarnings })
+      detail: t('household.coverageDetail', { count: triggerWarnings })
     }
   }
 
@@ -12768,7 +12188,8 @@ const attackSelectionSummary = (
               class="nav-action-btn scene-action-btn"
               data-testid="scene-export"
               :aria-label="t('app.sceneExport')"
-               :disabled="isSceneReplacementInProgress || !isBoardDataReady"
+              :disabled="isSceneReplacementInProgress || !isBoardDataReady || sceneExportPreparing"
+              :aria-busy="sceneExportPreparing"
               @click="exportScene"
             >
               <span class="material-symbols-outlined" aria-hidden="true">download</span>
@@ -12820,7 +12241,7 @@ const attackSelectionSummary = (
               </button>
               <button
                 type="button"
-                 :disabled="isSceneReplacementInProgress || !isBoardDataReady"
+                :disabled="isSceneReplacementInProgress || !isBoardDataReady || sceneExportPreparing"
                 @click="closeSceneActionsMenu(); exportScene()"
               >
                 <span class="material-symbols-outlined" aria-hidden="true">download</span>
@@ -12895,11 +12316,16 @@ const attackSelectionSummary = (
     </nav>
 
     <div
-      v-if="!isBoardDataReady || boardLayoutLoadError || staleDeepLink"
+      v-if="!isBoardDataReady || boardLayoutLoadError || staleDeepLink || sceneImportPreparing || sceneExportPreparing"
       class="pointer-events-none fixed inset-x-0 top-[var(--board-nav-height)] z-[var(--z-board-alert)] flex flex-col items-center"
       data-testid="board-status-stack"
       data-toast-anchor
     >
+      <div v-if="sceneImportPreparing || sceneExportPreparing" data-testid="scene-preparation-status" role="status"
+        class="board-surface-info board-text-info flex min-h-9 w-full items-center justify-center gap-2 border-x-0 border-t-0 px-3 py-1.5 text-xs font-semibold">
+        <span class="material-symbols-outlined board-text-progress motion-safe:animate-spin text-base" aria-hidden="true">progress_activity</span>
+        {{ t(sceneImportPreparing ? 'app.preparingSceneImport' : 'app.preparingSceneExport') }}
+      </div>
       <div
         v-if="isInitialBoardLoading"
         class="board-surface-info board-text-info flex h-9 w-full items-center justify-center gap-2 border-x-0 border-t-0 text-xs font-semibold"
@@ -13125,659 +12551,66 @@ const attackSelectionSummary = (
       :recommendation-running="{ devices: isRecommendingDevices, rules: isRecommendingRules, specs: isRecommendingSpecs }"
     >
       <template #device-recommendations>
-        <div data-testid="device-recommendation-panel" class="min-w-0 space-y-3 break-words">
-          <RecommendationRequestControls
-            kind="device"
-            v-model:requirement="deviceRecommendationFilters.userRequirement"
-            :input-disabled="isRecommendingDevices || recommendationBatch?.running"
-            :action-disabled="recommendationBatch?.running || isSceneReplacementInProgress || hasPendingRecommendationInAnotherPanel('device')"
-            :request-pending="Boolean(deviceRecommendationPanel.requestId.value)"
-            :action-label="recommendationActionLabel(deviceRecommendationPanel, 'app.stopDeviceRecommendations')"
-            :progress="isRecommendingDevices ? recommendationProgress : undefined"
-            :failure="recommendationFailures.device"
-            @action="fetchDeviceRecommendations"
-          />
-          <p v-if="deviceRecommendationMessage && !isRecommendingDevices && deviceRecommendationIsAppliedConfirmation" class="text-xs board-text-muted">
-            {{ deviceRecommendationMessage }}
-          </p>
-          <div
-            v-if="deviceRecommendationFilteredCount > 0 && !isRecommendingDevices"
-            class="rounded-lg border board-border-subtle board-bg-muted px-3 py-2 text-xs font-medium board-text-muted"
-          >
-            <p>{{ t('app.recommendationFilteredNotice', { count: deviceRecommendationFilteredCount }) }}</p>
-            <ul
-              v-if="deviceRecommendationFilteredItems.length"
-              class="iot-scroll-region mt-1 max-h-32 list-disc space-y-0.5 pl-4 pr-1 font-normal leading-relaxed"
-            >
-              <li
-                v-for="(item, index) in deviceRecommendationFilteredItems"
-                :key="`${item.type || 'item'}-${item.index || index}-${item.reasonCode || item.reason}`"
-              >
-                {{ formatRecommendationFilteredItem(item) }}
-              </li>
-            </ul>
-            <p v-else class="mt-1 font-normal board-text-muted">
-              {{ t('app.recommendationFilteredNoDetails') }}
-            </p>
-          </div>
-          <div
-            v-if="deviceRecommendationAdjustedItems.length > 0 && !isRecommendingDevices"
-            data-testid="device-adjusted-items"
-            class="rounded-lg board-surface-warning px-3 py-2 text-xs font-medium board-text-warning"
-          >
-            <p>{{ t('app.deviceRecommendationAdjustedNotice', { count: deviceRecommendationAdjustedItems.length }) }}</p>
-            <ul class="iot-scroll-region mt-1 max-h-36 list-disc space-y-0.5 pl-4 pr-1 font-normal leading-relaxed">
-              <li
-                v-for="(item, index) in deviceRecommendationAdjustedItems"
-                :key="`${item.type || 'device'}-${item.index || index}-${item.reasonCode || item.reason}`"
-              >
-                {{ formatRecommendationAdjustmentItem(item, 'device') }}
-              </li>
-            </ul>
-          </div>
-
-          <div v-if="!isRecommendingDevices && deviceRecommendationRequested && deviceRecommendations.length === 0 && !recommendationFailures.device" class="flex flex-col items-center justify-center py-10">
-            <div class="w-16 h-16 board-bg-control rounded-full flex items-center justify-center mb-3">
-              <span class="material-symbols-outlined board-text-muted text-3xl">devices</span>
-            </div>
-            <p class="board-text-muted text-sm font-medium mt-2">{{ t('app.noRecommendationsAvailable') }}</p>
-            <p class="board-text-muted text-xs mt-1 text-center px-4">{{ t('app.recommendationEmptyGuidance') }}</p>
-          </div>
-
-          <p v-if="!isRecommendingDevices && deviceRecommendations.length" data-testid="device-recommendations-unverified" class="text-xs board-text-muted">
-            {{ t('app.recommendationsNotVerified') }}
-          </p>
-
-          <!-- Recommendations List -->
-          <div v-if="!isRecommendingDevices && deviceRecommendations.length && !recommendationFailures.device" class="space-y-3">
-            <!-- Header with count -->
-            <div class="flex items-center justify-between px-1">
-              <span class="text-xs font-medium board-text-muted">{{ t('app.devicesRecommended', { count: deviceRecommendations.length }) }}</span>
-              <button
-                @click="fetchDeviceRecommendations"
-                :disabled="recommendationBatch?.running || isSceneReplacementInProgress"
-                class="text-xs board-text-info hover:font-medium flex items-center gap-1"
-              >
-                <span class="material-symbols-outlined text-sm">refresh</span>
-                {{ t('app.regenerateRecommendations') }}
-              </button>
-            </div>
-
-            <div v-if="deviceRecommendations.length > 1" class="space-y-2">
-              <button type="button" data-testid="apply-all-device-recommendations"
-                class="board-panel-submit board-action-disarmed bg-[color:var(--accent-fill)] hover:bg-[color:var(--accent-fill-hover)]"
-                @click="applyAllRecommendations('device')"
-                :disabled="Boolean(recommendationBatchBlockedReason('device'))"
-                :aria-busy="recommendationBatch?.kind === 'device' && recommendationBatch.running"
-                aria-describedby="device-batch-apply-status">
-                {{ t('app.applyAllRecommendations', { count: deviceRecommendations.length }) }}
-              </button>
-              <p id="device-batch-apply-status" role="status" class="text-xs leading-relaxed board-text-muted">
-                {{ recommendationBatchBlockedReason('device') || t('app.recommendationBatchHint') }}
-              </p>
-            </div>
-
-            <div
-              v-for="(rec, index) in deviceRecommendations"
-              :key="index"
-              class="board-card board-card--raised rounded-xl border board-border-subtle hover:transition-all overflow-hidden group"
-            >
-              <!-- Card Header -->
-              <div class="p-3 pb-2">
-                <div class="flex items-start justify-between gap-2">
-                  <div class="flex min-w-0 items-center gap-2">
-                    <!-- Device Icon -->
-                    <div class="board-section-icon board-section-icon--lg">
-                      <span class="material-symbols-outlined">device_hub</span>
-                    </div>
-                    <div class="min-w-0">
-                      <h4 class="board-section-title truncate" :title="rec.suggestedLabel || rec.templateName">
-                        {{ rec.suggestedLabel || rec.templateName }}
-                      </h4>
-                      <p class="text-xs font-medium board-text-info truncate" :title="rec.templateName">{{ rec.templateName }}</p>
-                      <p v-if="rec.description?.trim()" class="text-xs board-text-muted break-words">{{ rec.description }}</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Reason -->
-              <div class="px-3 pb-2">
-                <div v-if="rec.intendedUse || rec.suggestedPlacement || rec.initialState || rec.currentStateTrust || rec.currentStatePrivacy" class="mb-2 flex flex-wrap gap-1">
-                  <span v-if="rec.intendedUse" class="rounded-full board-chip-info px-2 py-1 text-xs font-medium board-text-info">
-                    {{ t('app.deviceRecommendationIntendedUse', { value: localizedRecommendationText(rec.intendedUse, t('app.recommendedBasedOnCurrentDevices')) }) }}
-                  </span>
-                  <span v-if="rec.suggestedPlacement" class="rounded-full board-bg-muted px-2 py-1 text-xs font-medium board-text-muted">
-                    {{ t('app.deviceRecommendationSuggestedPlacement', { value: localizedRecommendationText(rec.suggestedPlacement, t('app.recommendedBasedOnCurrentDevices')) }) }}
-                  </span>
-                  <span v-if="rec.initialState" class="rounded-full board-bg-muted px-2 py-1 text-xs font-medium board-text-muted">
-                    {{ t('app.deviceRecommendationInitialState', { value: formatRecommendedDeviceModelToken(rec, rec.initialState) }) }}
-                  </span>
-                  <span v-if="rec.currentStateTrust" class="rounded-full board-chip-success px-2 py-1 text-xs font-medium board-text-success">
-                    {{ t('app.deviceRecommendationStateTrust', { value: t(`app.${rec.currentStateTrust}`) }) }}
-                  </span>
-                  <span v-if="rec.currentStatePrivacy" class="rounded-full board-chip-info px-2 py-1 text-xs font-medium board-text-info">
-                    {{ t('app.deviceRecommendationStatePrivacy', { value: t(`app.${rec.currentStatePrivacy}`) }) }}
-                  </span>
-                </div>
-                <p v-if="rec.intendedUse || rec.suggestedPlacement" class="mb-2 text-xs leading-relaxed board-text-muted">
-                  {{ t('app.deviceRecommendationContextAdvisory') }}
-                </p>
-                <p
-                  v-if="recommendedDeviceEnvironmentAdditions(rec).length > 0"
-                  class="mb-2 rounded-lg board-surface-info px-2 py-1.5 text-xs leading-relaxed board-text-info"
-                >
-                  {{ t('app.deviceCreationEnvironmentAdditionsPreview', { names: formatRecommendedDeviceEnvironmentAdditions(rec) }) }}
-                </p>
-                <div v-if="rec.initialVariables?.length || rec.initialPrivacies?.length" class="mb-2 space-y-1 text-xs board-text-muted">
-                  <div v-for="variable in rec.initialVariables || []" :key="`value-${variable.name}`" class="break-words">
-                    {{ t('app.deviceRecommendationInitialVariable', {
-                      name: formatRecommendedDeviceModelToken(rec, variable.name),
-                      value: formatRecommendedDeviceModelToken(rec, variable.value),
-                      trust: variable.trust ? t(`app.${variable.trust}`) : t('app.useTemplateDefault')
-                    }) }}
-                  </div>
-                  <div v-for="privacy in rec.initialPrivacies || []" :key="`privacy-${privacy.name}`" class="break-words">
-                    {{ t('app.deviceRecommendationInitialPrivacy', {
-                      name: formatRecommendedDeviceModelToken(rec, privacy.name),
-                      privacy: t(`app.${privacy.privacy}`)
-                    }) }}
-                  </div>
-                </div>
-                <p class="text-xs board-text-muted break-words">{{ localizedRecommendationText(rec.reason, t('app.recommendedBasedOnCurrentDevices')) }}</p>
-              </div>
-
-              <!-- Action Button -->
-              <div class="px-3 pb-3">
-                <div v-if="recommendationApplyFailures.device[index]" :data-testid="`device-recommendation-apply-failure-${index}`" role="alert" class="mb-2 text-sm">
-                  <p class="font-semibold board-text-danger">{{ recommendationApplyFailures.device[index].message }}</p>
-                  <FailureDetails v-bind="recommendationApplyFailures.device[index]" />
-                </div>
-                <button
-                  @click="applyDeviceRecommendation(rec, index)"
-                  :disabled="isSceneReplacementInProgress || isRecommendationBatchLocked('device') || appliedDeviceRecommendations.has(index) || applyingDeviceRecommendations.has(index) || recommendationApplyFailures.device[index]?.outcomeUnknown"
-                  :aria-busy="applyingDeviceRecommendations.has(index)"
-                  :class="[
-                    'w-full py-2 px-4 text-white text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2',
-                    appliedDeviceRecommendations.has(index)
-                      ? 'bg-[color:var(--success-fill)] cursor-default'
-                      : applyingDeviceRecommendations.has(index)
-                        ? 'bg-[color:var(--accent-fill-disabled)] cursor-wait'
-                        : 'bg-[color:var(--accent-fill)] hover:bg-[color:var(--accent-fill-hover)]'
-                  ]"
-                >
-                  <span
-                    class="material-symbols-outlined text-sm"
-                    :class="{ 'animate-spin': applyingDeviceRecommendations.has(index) }"
-                  >
-                    {{ appliedDeviceRecommendations.has(index) ? 'check' : applyingDeviceRecommendations.has(index) ? 'progress_activity' : 'add' }}
-                  </span>
-                  {{ appliedDeviceRecommendations.has(index)
-                    ? t('app.addedToBoard')
-                    : applyingDeviceRecommendations.has(index)
-                      ? t('app.applyingRecommendation')
-                      : t('app.addThisDevice') }}
-                </button>
-              </div>
-            </div>
-          </div>
-          <details
-            v-if="deviceRecommendationMessage && !isRecommendingDevices && !deviceRecommendationIsAppliedConfirmation"
-            data-testid="device-candidate-accounting"
-            class="board-card rounded-lg border board-border-subtle px-3 py-2 text-xs leading-relaxed board-text-muted"
-          >
-            <summary class="cursor-pointer py-2 font-semibold">{{ t('app.recommendationGenerationDetails') }}</summary>
-            <p class="mt-1">{{ deviceRecommendationMessage }}</p>
-            {{ t('app.recommendationCandidateSummary', {
-              raw: deviceRecommendationRawCandidateCount,
-              inspected: deviceRecommendationInspectedCount,
-              kept: deviceRecommendations.length,
-              filtered: deviceRecommendationFilteredCount,
-              truncated: deviceRecommendationTruncatedCount
-            }) }}
-          </details>
-        </div>
+        <DeviceRecommendations v-bind="{
+          requestPending: Boolean(deviceRecommendationPanel.requestId.value),
+          actionLabel: recommendationActionLabel(deviceRecommendationPanel, 'app.stopDeviceRecommendations'),
+          recommendationFailure: recommendationFailures.device, applyFailures: recommendationApplyFailures.device,
+          isSceneReplacementInProgress, recommendationBatch, recommendationProgress,
+          formatRecommendationAdjustmentItem, formatRecommendationFilteredItem, localizedRecommendationText,
+          hasPendingRecommendationInAnotherPanel, isRecommendationBatchLocked, recommendationBatchBlockedReason,
+          deviceRecommendationFilters, isRecommendingDevices, deviceRecommendationMessage,
+          deviceRecommendationRequested, deviceRecommendations, deviceRecommendationIsAppliedConfirmation,
+          deviceRecommendationFilteredItems, deviceRecommendationAdjustedItems, deviceRecommendationFilteredCount,
+          deviceRecommendationRawCandidateCount, deviceRecommendationInspectedCount, deviceRecommendationTruncatedCount,
+          appliedDeviceRecommendations, applyingDeviceRecommendations, recommendedDeviceEnvironmentAdditions,
+          formatRecommendedDeviceEnvironmentAdditions, formatRecommendedDeviceModelToken
+        }"
+          @generate="fetchDeviceRecommendations"
+          @apply="applyDeviceRecommendation"
+          @apply-all="applyAllRecommendations('device')"
+        />
       </template>
       <template #rule-recommendations>
-        <div data-testid="rule-recommendation-panel" class="min-w-0 space-y-3 break-words">
-          <RecommendationRequestControls
-            kind="rule"
-            v-model:requirement="ruleRecommendationFilters.userRequirement"
-            :input-disabled="isRecommendingRules || recommendationBatch?.running"
-            :action-disabled="recommendationBatch?.running || isSceneReplacementInProgress || hasPendingRecommendationInAnotherPanel('rule')"
-            :request-pending="Boolean(ruleRecommendationPanel.requestId.value)"
-            :action-label="recommendationActionLabel(ruleRecommendationPanel, 'app.stopRuleRecommendations')"
-            :progress="isRecommendingRules ? recommendationProgress : undefined"
-            :failure="recommendationFailures.rule"
-            @action="fetchRuleRecommendations"
-          />
-          <p v-if="ruleRecommendationMessage && !isRecommendingRules && ruleRecommendationIsAppliedConfirmation" class="text-xs board-text-muted">
-            {{ ruleRecommendationMessage }}
-          </p>
-          <div
-            v-if="ruleRecommendationFilteredCount > 0 && !isRecommendingRules"
-            class="rounded-lg border board-border-subtle board-bg-muted px-3 py-2 text-xs font-medium board-text-muted"
-          >
-            <p>{{ t('app.recommendationFilteredNotice', { count: ruleRecommendationFilteredCount }) }}</p>
-            <ul
-              v-if="ruleRecommendationFilteredItems.length"
-              class="iot-scroll-region mt-1 max-h-32 list-disc space-y-0.5 pl-4 pr-1 font-normal leading-relaxed"
-            >
-              <li
-                v-for="(item, index) in ruleRecommendationFilteredItems"
-                :key="`${item.type || 'item'}-${item.index || index}-${item.reasonCode || item.reason}`"
-              >
-                {{ formatRecommendationFilteredItem(item) }}
-              </li>
-            </ul>
-            <p v-else class="mt-1 font-normal board-text-muted">
-              {{ t('app.recommendationFilteredNoDetails') }}
-            </p>
-          </div>
-          <div
-            v-if="ruleRecommendationAdjustedItems.length > 0 && !isRecommendingRules"
-            data-testid="rule-adjusted-items"
-            class="rounded-lg board-surface-warning px-3 py-2 text-xs font-medium board-text-warning"
-          >
-            <p>{{ t('app.recommendationAdjustedNotice', { count: ruleRecommendationAdjustedItems.length }) }}</p>
-            <ul class="iot-scroll-region mt-1 max-h-36 list-disc space-y-0.5 pl-4 pr-1 font-normal leading-relaxed">
-              <li
-                v-for="(item, index) in ruleRecommendationAdjustedItems"
-                :key="`${item.type || 'item'}-${item.index || index}-${item.reasonCode || item.reason}`"
-              >
-                {{ formatRecommendationAdjustmentItem(item, 'rule') }}
-              </li>
-            </ul>
-          </div>
-
-          <div v-if="!isRecommendingRules && ruleRecommendationRequested && ruleRecommendations.length === 0 && !recommendationFailures.rule" class="flex flex-col items-center justify-center py-10">
-            <div class="w-16 h-16 board-bg-control rounded-full flex items-center justify-center mb-3">
-              <span class="material-symbols-outlined board-text-muted text-3xl">psychology</span>
-            </div>
-            <p class="board-text-muted text-sm font-medium mt-2">{{ t('app.noRecommendationsAvailable') }}</p>
-            <p class="board-text-muted text-xs mt-1 text-center px-4">{{ t('app.recommendationEmptyGuidance') }}</p>
-          </div>
-
-          <p v-if="!isRecommendingRules && ruleRecommendations.length" data-testid="rule-recommendations-unverified" class="text-xs board-text-muted">
-            {{ t('app.recommendationsNotVerified') }}
-          </p>
-
-          <!-- Recommendations List -->
-          <div v-if="!isRecommendingRules && ruleRecommendations.length && !recommendationFailures.rule" class="space-y-3">
-            <!-- Header with count -->
-            <div class="flex items-center justify-between px-1">
-              <span class="text-xs font-medium board-text-muted">{{ t('app.recommendationsFound', { count: ruleRecommendations.length }) }}</span>
-              <button
-                @click="fetchRuleRecommendations"
-                :disabled="recommendationBatch?.running || isSceneReplacementInProgress"
-                class="text-xs board-text-warning hover:font-medium flex items-center gap-1"
-              >
-                <span class="material-symbols-outlined text-sm">refresh</span>
-                {{ t('app.regenerateRecommendations') }}
-              </button>
-            </div>
-
-            <div v-if="ruleRecommendations.length > 1" class="space-y-2">
-              <button type="button" data-testid="apply-all-rule-recommendations"
-                class="board-panel-submit board-action-disarmed bg-[color:var(--accent-fill)] hover:bg-[color:var(--accent-fill-hover)]"
-                @click="applyAllRecommendations('rule')"
-                :disabled="Boolean(recommendationBatchBlockedReason('rule'))"
-                :aria-busy="recommendationBatch?.kind === 'rule' && recommendationBatch.running"
-                aria-describedby="rule-batch-apply-status">
-                {{ t('app.applyAllRecommendations', { count: ruleRecommendations.length }) }}
-              </button>
-              <p id="rule-batch-apply-status" role="status" class="text-xs leading-relaxed board-text-muted">
-                {{ recommendationBatchBlockedReason('rule') || t('app.recommendationBatchHint') }}
-              </p>
-            </div>
-
-            <div
-              v-for="(rec, index) in ruleRecommendations"
-              :key="index"
-              class="board-card board-card--raised rounded-xl border board-border-subtle hover:transition-all overflow-hidden group"
-            >
-              <!-- Card Header -->
-              <div class="p-3 pb-2">
-                <div class="flex items-start justify-between gap-2">
-                  <div class="flex min-w-0 items-center gap-2">
-                    <!-- Rule Icon -->
-                    <div class="board-section-icon board-section-icon--lg">
-                      <span class="material-symbols-outlined">smart_toy</span>
-                    </div>
-                    <div class="min-w-0">
-                      <h4 class="board-section-title break-words">{{ rec.name }}</h4>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Reason -->
-              <div class="px-3 pb-2">
-                <p class="board-copy break-words board-text-strong" data-testid="rule-recommendation-description">{{ presentedRuleRecommendations[index].description }}</p>
-                <p v-if="presentedRuleRecommendations[index].contentSource" class="mt-1 text-xs board-text-muted">{{ t('app.copyFrom') }} {{ presentedRuleRecommendations[index].contentSource }}</p>
-                <details v-if="localizedRecommendationText(rec.reason)" class="mt-2 text-xs board-text-muted">
-                  <summary class="cursor-pointer py-2 font-semibold">{{ t('app.recommendationRationale') }}</summary>
-                  <p class="break-words">{{ localizedRecommendationText(rec.reason) }}</p>
-                </details>
-              </div>
-
-              <!-- Details -->
-              <div class="px-3 pb-2">
-                <details class="text-xs">
-                  <summary class="flex cursor-pointer items-center gap-1 font-medium board-text-warning hover:board-text-strong">
-                    <span class="material-symbols-outlined text-sm">info</span>
-                    {{ t('app.viewDetails') }}
-                  </summary>
-                  <div class="mt-2 space-y-2 rounded-lg board-bg-muted p-2 board-text-strong">
-                    <div v-if="rec.conditions && rec.conditions.length">
-                      <div class="mb-1 font-semibold board-text-warning">{{ t('app.trigger') }}:</div>
-                      <ul class="space-y-1">
-                        <li v-for="(cond, condIndex) in rec.conditions" :key="condIndex" class="text-xs">
-                          <span class="board-card font-mono rounded px-1 py-0.5">
-                            {{ formatRecommendedRuleConditionDevice(cond) }}.{{ formatRecommendedRuleConditionAttribute(cond) }}
-                          </span>
-                          <template v-if="isValueBasedRuleRecommendationCondition(cond.targetType)">
-                            <span class="mx-1">{{ formatRelationForDisplay(cond.relation) }}</span>
-                            <span class="board-card font-mono rounded px-1 py-0.5">{{ formatRecommendedRuleConditionValue(cond) }}</span>
-                          </template>
-                          <span v-else class="ml-1 board-text-muted">{{ t('app.apiSignalFires') }}</span>
-                        </li>
-                      </ul>
-                    </div>
-                    <div v-if="rec.command">
-                      <div class="mb-1 font-semibold board-text-warning">{{ t('app.action') }}:</div>
-                      <div class="text-xs">
-                        <span class="board-card font-mono rounded px-1 py-0.5">
-                          {{ formatRecommendedRuleCommandDevice(rec.command) }}.{{ formatRecommendedRuleCommandAction(rec.command) }}
-                        </span>
-                        <span v-if="rec.command.contentDevice && rec.command.content" class="ml-2 board-text-muted">
-                          ({{ t('app.copyFrom') }} {{ formatRecommendedRuleContentDevice(rec.command) }}<template v-if="rec.command.content">.{{ formatRecommendedRuleCommandContent(rec.command) }}<template v-if="rec.command.contentPrivacy"> ({{ t(`app.${rec.command.contentPrivacy}`) }})</template></template>)
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </details>
-              </div>
-
-              <!-- Action Button -->
-              <div class="px-3 pb-3">
-                <div v-if="recommendationApplyFailures.rule[index]" :data-testid="`rule-recommendation-apply-failure-${index}`" role="alert" class="mb-2 text-sm">
-                  <p class="font-semibold board-text-danger">{{ recommendationApplyFailures.rule[index].message }}</p>
-                  <FailureDetails v-bind="recommendationApplyFailures.rule[index]" />
-                </div>
-                <button
-                  @click="applyRecommendation(rec, index)"
-                  :disabled="isSceneReplacementInProgress || isRecommendationBatchLocked('rule') || appliedRuleRecommendations.has(index) || applyingRuleRecommendations.has(index) || recommendationApplyFailures.rule[index]?.outcomeUnknown"
-                  :aria-busy="applyingRuleRecommendations.has(index)"
-                  :class="[
-                    'w-full py-2 px-4 text-white text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2',
-                    appliedRuleRecommendations.has(index)
-                      ? 'bg-[color:var(--success-fill)] cursor-default'
-                      : applyingRuleRecommendations.has(index)
-                        ? 'bg-[color:var(--accent-fill-disabled)] cursor-wait'
-                        : 'bg-[color:var(--accent-fill)] hover:bg-[color:var(--accent-fill-hover)]'
-                  ]"
-                >
-                  <span
-                    class="material-symbols-outlined text-sm"
-                    :class="{ 'animate-spin': applyingRuleRecommendations.has(index) }"
-                  >
-                    {{ appliedRuleRecommendations.has(index) ? 'check' : applyingRuleRecommendations.has(index) ? 'progress_activity' : 'add' }}
-                  </span>
-                  {{ appliedRuleRecommendations.has(index)
-                    ? t('app.addedToBoard')
-                    : applyingRuleRecommendations.has(index)
-                      ? t('app.applyingRecommendation')
-                      : t('app.applyThisRule') }}
-                </button>
-              </div>
-            </div>
-          </div>
-          <details
-            v-if="ruleRecommendationMessage && !isRecommendingRules && !ruleRecommendationIsAppliedConfirmation"
-            data-testid="rule-candidate-accounting"
-            class="board-card rounded-lg border board-border-subtle px-3 py-2 text-xs leading-relaxed board-text-muted"
-          >
-            <summary class="cursor-pointer py-2 font-semibold">{{ t('app.recommendationGenerationDetails') }}</summary>
-            <p class="mt-1">{{ ruleRecommendationMessage }}</p>
-            {{ t('app.recommendationCandidateSummary', {
-              raw: ruleRecommendationRawCandidateCount,
-              inspected: ruleRecommendationInspectedCount,
-              kept: ruleRecommendations.length,
-              filtered: ruleRecommendationFilteredCount,
-              truncated: ruleRecommendationTruncatedCount
-            }) }}
-          </details>
-        </div>
+        <RuleRecommendations v-bind="{
+          requestPending: Boolean(ruleRecommendationPanel.requestId.value),
+          actionLabel: recommendationActionLabel(ruleRecommendationPanel, 'app.stopRuleRecommendations'),
+          recommendationFailure: recommendationFailures.rule, applyFailures: recommendationApplyFailures.rule,
+          isSceneReplacementInProgress, recommendationBatch, recommendationProgress,
+          formatRecommendationAdjustmentItem, formatRecommendationFilteredItem, localizedRecommendationText,
+          hasPendingRecommendationInAnotherPanel, isRecommendationBatchLocked, recommendationBatchBlockedReason,
+          ruleRecommendationFilters, isRecommendingRules, ruleRecommendationMessage,
+          ruleRecommendationRequested, ruleRecommendations, ruleRecommendationIsAppliedConfirmation,
+          ruleRecommendationFilteredItems, ruleRecommendationAdjustedItems, ruleRecommendationFilteredCount,
+          ruleRecommendationRawCandidateCount, ruleRecommendationInspectedCount, ruleRecommendationTruncatedCount,
+          appliedRuleRecommendations, applyingRuleRecommendations, presentedRuleRecommendations,
+          isValueBasedRuleRecommendationCondition, formatRelationForDisplay, formatRecommendedRuleConditionDevice,
+          formatRecommendedRuleConditionAttribute, formatRecommendedRuleConditionValue, formatRecommendedRuleCommandDevice,
+          formatRecommendedRuleCommandAction, formatRecommendedRuleContentDevice, formatRecommendedRuleCommandContent
+        }"
+          @generate="fetchRuleRecommendations"
+          @apply="applyRecommendation"
+          @apply-all="applyAllRecommendations('rule')"
+        />
       </template>
       <template #spec-recommendations>
-        <div data-testid="spec-recommendation-panel" class="min-w-0 space-y-3 break-words">
-          <RecommendationRequestControls
-            kind="spec"
-            v-model:requirement="specRecommendationFilters.userRequirement"
-            :input-disabled="isRecommendingSpecs || recommendationBatch?.running"
-            :action-disabled="recommendationBatch?.running || isSceneReplacementInProgress || hasPendingRecommendationInAnotherPanel('spec')"
-            :request-pending="Boolean(specRecommendationPanel.requestId.value)"
-            :action-label="recommendationActionLabel(specRecommendationPanel, 'app.stopSpecificationRecommendations')"
-            :progress="isRecommendingSpecs ? recommendationProgress : undefined"
-            :failure="recommendationFailures.spec"
-            @action="fetchSpecRecommendations"
-          />
-          <p v-if="specRecommendationMessage && !isRecommendingSpecs && specRecommendationIsAppliedConfirmation" class="text-xs board-text-muted">
-            {{ specRecommendationMessage }}
-          </p>
-          <!--
-            The server-completed values, which this panel used to discard.
-            Rule, device and scenario all show this notice; spec did not read the field at all. It is the panel that
-            most needs it: `BoardStorageController:535` passes `requireAdjustments=false` for specifications alone, so
-            this is exactly the case where the recommender may adjust a candidate silently. Applying a value the
-            system completed for you, without being told it did, is the outcome the other three panels prevent.
-          -->
-          <div
-            v-if="specRecommendationAdjustedItems.length > 0 && !isRecommendingSpecs"
-            data-testid="spec-adjusted-items"
-            class="rounded-lg board-surface-warning px-3 py-2 text-xs font-medium board-text-warning"
-          >
-            <p>{{ t('app.recommendationAdjustedNotice', { count: specRecommendationAdjustedItems.length }) }}</p>
-            <ul class="iot-scroll-region mt-1 max-h-36 list-disc space-y-0.5 pl-4 pr-1 font-normal leading-relaxed">
-              <li
-                v-for="(item, index) in specRecommendationAdjustedItems"
-                :key="`${item.type || 'item'}-${item.index || index}-${item.reasonCode || item.reason}`"
-              >
-                {{ formatRecommendationAdjustmentItem(item, 'spec') }}
-              </li>
-            </ul>
-          </div>
-          <div
-            v-if="specRecommendationFilteredCount > 0 && !isRecommendingSpecs"
-            class="rounded-lg border board-border-subtle board-bg-muted px-3 py-2 text-xs font-medium board-text-muted"
-          >
-            <p>{{ t('app.recommendationFilteredNotice', { count: specRecommendationFilteredCount }) }}</p>
-            <ul
-              v-if="specRecommendationFilteredItems.length"
-              class="iot-scroll-region mt-1 max-h-32 list-disc space-y-0.5 pl-4 pr-1 font-normal leading-relaxed"
-            >
-              <li
-                v-for="(item, index) in specRecommendationFilteredItems"
-                :key="`${item.type || 'item'}-${item.index || index}-${item.reasonCode || item.reason}`"
-              >
-                {{ formatRecommendationFilteredItem(item) }}
-              </li>
-            </ul>
-            <p v-else class="mt-1 font-normal board-text-muted">
-              {{ t('app.recommendationFilteredNoDetails') }}
-            </p>
-          </div>
-
-          <div v-if="!isRecommendingSpecs && specRecommendationRequested && specRecommendations.length === 0 && !recommendationFailures.spec" class="flex flex-col items-center justify-center py-10">
-            <div class="w-16 h-16 board-bg-control rounded-full flex items-center justify-center mb-3">
-              <span class="material-symbols-outlined board-text-muted text-3xl">policy</span>
-            </div>
-            <p class="board-text-muted text-sm font-medium mt-2">{{ t('app.noRecommendationsAvailable') }}</p>
-            <p class="board-text-muted text-xs mt-1 text-center px-4">{{ t('app.recommendationEmptyGuidance') }}</p>
-          </div>
-
-          <p v-if="!isRecommendingSpecs && specRecommendations.length" data-testid="spec-recommendations-unverified" class="text-xs board-text-muted">
-            {{ t('app.recommendationsNotVerified') }}
-          </p>
-
-          <!-- Recommendations List -->
-          <div v-if="!isRecommendingSpecs && specRecommendations.length && !recommendationFailures.spec" class="space-y-3">
-            <!-- Header with count -->
-            <div class="flex items-center justify-between px-1">
-              <span class="text-xs font-medium board-text-muted">{{ t('app.specificationsRecommended', { count: specRecommendations.length }) }}</span>
-              <button
-                @click="fetchSpecRecommendations"
-                :disabled="recommendationBatch?.running || isSceneReplacementInProgress"
-                class="text-xs board-text-danger hover:font-medium flex items-center gap-1"
-              >
-                <span class="material-symbols-outlined text-sm">refresh</span>
-                {{ t('app.regenerateRecommendations') }}
-              </button>
-            </div>
-
-            <div v-if="specRecommendations.length > 1" class="space-y-2">
-              <button type="button" data-testid="apply-all-spec-recommendations"
-                class="board-panel-submit board-action-disarmed bg-[color:var(--accent-fill)] hover:bg-[color:var(--accent-fill-hover)]"
-                @click="applyAllRecommendations('spec')"
-                :disabled="Boolean(recommendationBatchBlockedReason('spec'))"
-                :aria-busy="recommendationBatch?.kind === 'spec' && recommendationBatch.running"
-                aria-describedby="spec-batch-apply-status">
-                {{ t('app.applyAllRecommendations', { count: specRecommendations.length }) }}
-              </button>
-              <p id="spec-batch-apply-status" role="status" class="text-xs leading-relaxed board-text-muted">
-                {{ recommendationBatchBlockedReason('spec') || t('app.recommendationBatchHint') }}
-              </p>
-            </div>
-
-            <div
-              v-for="(rec, index) in specRecommendations"
-              :key="index"
-              class="board-card board-card--raised rounded-xl border board-border-subtle hover:transition-all overflow-hidden group"
-            >
-              <!-- Card Header -->
-              <div class="p-3 pb-2">
-                <div class="flex items-start justify-between gap-2">
-                  <div class="flex min-w-0 items-center gap-2">
-                    <!-- Specification Icon -->
-                    <div class="board-section-icon board-section-icon--lg">
-                      <span class="material-symbols-outlined">policy</span>
-                    </div>
-                    <div class="min-w-0">
-                      <h4 class="board-section-title break-words">
-                        {{ rec.name }}
-                      </h4>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div class="px-3 pb-2">
-                <p class="board-copy break-words board-text-strong" data-testid="spec-recommendation-description">{{ presentedSpecRecommendations[index] }}</p>
-                <details v-if="localizedRecommendationText(rec.rationale)" class="mt-2 text-xs board-text-muted">
-                  <summary class="cursor-pointer py-2 font-semibold">{{ t('app.recommendationRationale') }}</summary>
-                  <p class="break-words">{{ localizedRecommendationText(rec.rationale) }}</p>
-                </details>
-              </div>
-
-              <!-- Details -->
-              <div class="px-3 pb-2">
-                <details class="text-xs">
-                  <summary class="flex cursor-pointer items-center gap-1 font-medium board-text-danger hover:board-text-strong">
-                    <span class="material-symbols-outlined text-sm">info</span>
-                    {{ t('app.viewDetails') }}
-                  </summary>
-                  <div class="mt-2 space-y-2 rounded-lg board-bg-muted p-2 board-text-strong">
-                    <div v-if="rec.aConditions && rec.aConditions.length">
-                      <div class="mb-1 font-semibold board-text-danger">{{ t('app.alwaysConditions') }}:</div>
-                      <ul class="space-y-1">
-                        <li v-for="(cond, condIndex) in rec.aConditions" :key="condIndex" class="text-xs">
-                          <span class="board-card font-mono rounded px-1 py-0.5">
-                            {{ formatRecommendedSpecConditionTarget(cond) }}
-                          </span>
-                          <span class="mx-1">{{ formatRelationForDisplay(cond.relation) }}</span>
-                          <span class="board-card font-mono rounded px-1 py-0.5">{{ formatRecommendedSpecConditionValue(cond) }}</span>
-                        </li>
-                      </ul>
-                    </div>
-                    <div v-if="rec.ifConditions && rec.ifConditions.length">
-                      <div class="mb-1 font-semibold board-text-danger">{{ t('app.ifConditions') }}:</div>
-                      <ul class="space-y-1">
-                        <li v-for="(cond, condIndex) in rec.ifConditions" :key="condIndex" class="text-xs">
-                          <span class="board-card font-mono rounded px-1 py-0.5">
-                            {{ formatRecommendedSpecConditionTarget(cond) }}
-                          </span>
-                          <span class="mx-1">{{ formatRelationForDisplay(cond.relation) }}</span>
-                          <span class="board-card font-mono rounded px-1 py-0.5">{{ formatRecommendedSpecConditionValue(cond) }}</span>
-                        </li>
-                      </ul>
-                    </div>
-                    <div v-if="rec.thenConditions && rec.thenConditions.length">
-                      <div class="mb-1 font-semibold board-text-danger">{{ t('app.thenConditions') }}:</div>
-                      <ul class="space-y-1">
-                        <li v-for="(cond, condIndex) in rec.thenConditions" :key="condIndex" class="text-xs">
-                          <span class="board-card font-mono rounded px-1 py-0.5">
-                            {{ formatRecommendedSpecConditionTarget(cond) }}
-                          </span>
-                          <span class="mx-1">{{ formatRelationForDisplay(cond.relation) }}</span>
-                          <span class="board-card font-mono rounded px-1 py-0.5">{{ formatRecommendedSpecConditionValue(cond) }}</span>
-                        </li>
-                      </ul>
-                    </div>
-                  </div>
-                </details>
-              </div>
-
-              <!-- Action Button -->
-              <div class="px-3 pb-3">
-                <div v-if="recommendationApplyFailures.spec[index]" :data-testid="`spec-recommendation-apply-failure-${index}`" role="alert" class="mb-2 text-sm">
-                  <p class="font-semibold board-text-danger">{{ recommendationApplyFailures.spec[index].message }}</p>
-                  <FailureDetails v-bind="recommendationApplyFailures.spec[index]" />
-                </div>
-                <button
-                  @click="applySpecRecommendation(rec, index)"
-                  :disabled="isSceneReplacementInProgress || isRecommendationBatchLocked('spec') || appliedSpecRecommendations.has(index) || applyingSpecRecommendations.has(index) || recommendationApplyFailures.spec[index]?.outcomeUnknown"
-                  :aria-busy="applyingSpecRecommendations.has(index)"
-                  :class="[
-                    'w-full py-2 px-4 text-white text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2',
-                    appliedSpecRecommendations.has(index)
-                      ? 'bg-[color:var(--success-fill)] cursor-default'
-                      : applyingSpecRecommendations.has(index)
-                        ? 'bg-[color:var(--accent-fill-disabled)] cursor-wait'
-                        : 'bg-[color:var(--accent-fill)] hover:bg-[color:var(--accent-fill-hover)]'
-                  ]"
-                >
-                  <span
-                    class="material-symbols-outlined text-sm"
-                    :class="{ 'animate-spin': applyingSpecRecommendations.has(index) }"
-                  >
-                    {{ appliedSpecRecommendations.has(index) ? 'check' : applyingSpecRecommendations.has(index) ? 'progress_activity' : 'add' }}
-                  </span>
-                  {{ appliedSpecRecommendations.has(index)
-                    ? t('app.addedToBoard')
-                    : applyingSpecRecommendations.has(index)
-                      ? t('app.applyingRecommendation')
-                      : t('app.addThisSpecification') }}
-                </button>
-              </div>
-            </div>
-          </div>
-          <details
-            v-if="specRecommendationMessage && !isRecommendingSpecs && !specRecommendationIsAppliedConfirmation"
-            data-testid="spec-candidate-accounting"
-            class="board-card rounded-lg border board-border-subtle px-3 py-2 text-xs leading-relaxed board-text-muted"
-          >
-            <summary class="cursor-pointer py-2 font-semibold">{{ t('app.recommendationGenerationDetails') }}</summary>
-            <p class="mt-1">{{ specRecommendationMessage }}</p>
-            {{ t('app.recommendationCandidateSummary', {
-              raw: specRecommendationRawCandidateCount,
-              inspected: specRecommendationInspectedCount,
-              kept: specRecommendations.length,
-              filtered: specRecommendationFilteredCount,
-              truncated: specRecommendationTruncatedCount
-            }) }}
-          </details>
-        </div>
+        <SpecRecommendations v-bind="{
+          requestPending: Boolean(specRecommendationPanel.requestId.value),
+          actionLabel: recommendationActionLabel(specRecommendationPanel, 'app.stopSpecificationRecommendations'),
+          recommendationFailure: recommendationFailures.spec, applyFailures: recommendationApplyFailures.spec,
+          isSceneReplacementInProgress, recommendationBatch, recommendationProgress,
+          formatRecommendationAdjustmentItem, formatRecommendationFilteredItem, localizedRecommendationText,
+          hasPendingRecommendationInAnotherPanel, isRecommendationBatchLocked, recommendationBatchBlockedReason,
+          specRecommendationFilters, isRecommendingSpecs, specRecommendationMessage,
+          specRecommendationRequested, specRecommendations, specRecommendationIsAppliedConfirmation,
+          specRecommendationFilteredItems, specRecommendationAdjustedItems, specRecommendationFilteredCount,
+          specRecommendationRawCandidateCount, specRecommendationInspectedCount, specRecommendationTruncatedCount,
+          appliedSpecRecommendations, applyingSpecRecommendations, presentedSpecRecommendations,
+          formatRelationForDisplay, formatRecommendedSpecConditionTarget, formatRecommendedSpecConditionValue
+        }"
+          @generate="fetchSpecRecommendations"
+          @apply="applySpecRecommendation"
+          @apply-all="applyAllRecommendations('spec')"
+        />
       </template>
     </ControlCenter>
 
@@ -14471,240 +13304,15 @@ const attackSelectionSummary = (
           </HintTooltip>
         </div>
       </div>
-      <!-- Verification Options -->
-      <div class="board-run-panel__body iot-scroll-region p-3 space-y-3">
-        <BackgroundTaskSummary v-if="verificationPanelTracksRun && runningVerificationTask" kind="verification" :task="runningVerificationTask" />
-        <template v-if="!verificationPanelTracksRun || !asyncVerificationActive">
-        <section class="text-xs leading-relaxed board-text-muted" aria-labelledby="verification-scope-title">
-          <h4 id="verification-scope-title" class="board-section-title">{{ t('household.scopeTitle') }}</h4>
-          <p class="mt-1">{{ t('household.verificationScope') }}</p>
-          <details class="mt-2">
-            <summary class="cursor-pointer">{{ t('household.assumptions') }}</summary>
-            <p class="mt-1">{{ t('household.modelingBoundary') }}</p>
-            <p class="mt-1">{{ t('household.customizeBoundary') }}</p>
-          </details>
-        </section>
-        <section
-          v-if="fuzzVerificationHandoff"
-          data-testid="fuzz-verification-handoff"
-          class="rounded-lg board-surface-info px-3 py-2.5 text-xs leading-4 board-text-info"
-          aria-labelledby="fuzz-verification-handoff-title"
-        >
-          <h4 id="fuzz-verification-handoff-title" class="board-section-title board-text-info">
-            {{ t('app.fuzzVerificationHandoffTitle', { run: fuzzVerificationHandoff.runId }) }}
-          </h4>
-          <p v-if="fuzzVerificationHandoff.specificationLabel" class="mt-1 break-words font-semibold">
-            {{ t('app.fuzzVerificationHandoffTarget', { specification: fuzzVerificationHandoff.specificationLabel }) }}
-          </p>
-          <p class="mt-1">{{ t('app.fuzzVerificationHandoffCurrentBoard') }}</p>
-          <p
-            v-if="fuzzVerificationHandoffNoticeKey"
-            class="mt-2 rounded-md board-surface-warning px-2 py-1.5 font-semibold board-text-warning"
-            :role="fuzzVerificationHandoff.targetPresent === false ? 'alert' : 'status'"
-          >
-            {{ t(fuzzVerificationHandoffNoticeKey) }}
-          </p>
-        </section>
-
-        <!-- Attack Mode -->
-        <div class="board-card p-3 rounded-xl">
-          <div class="flex items-center justify-between gap-3">
-            <div class="flex min-w-0 items-center gap-3">
-            <div class="w-8 h-8 shrink-0 board-chip-danger rounded-lg flex items-center justify-center">
-              <span class="material-symbols-outlined board-text-danger text-lg">warning</span>
-            </div>
-            <label class="board-form-label">
-              {{ t('app.attackMode') }}
-            </label>
-            </div>
-            <ToggleSwitch
-              :checked="verificationForm.isAttack"
-              :label="t('app.attackMode')"
-              tone="adversarial"
-              test-id="verification-attack-toggle"
-              :disabled="isVerifying || (!verificationForm.isAttack && !hasModeledAttackEffect)"
-              :describedby-id="!hasModeledAttackEffect ? 'verification-attack-unavailable' : undefined"
-              @change="setVerificationAttackEnabled"
-            />
-          </div>
-          <p
-            v-if="!hasModeledAttackEffect"
-            id="verification-attack-unavailable"
-            data-testid="verification-attack-unavailable"
-            class="mt-2 text-xs leading-4 board-text-warning"
-          >
-            {{ t('app.attackNoModeledEffect') }}
-          </p>
-        </div>
-
-        <div v-if="verificationForm.isAttack && hasModeledAttackEffect" class="space-y-3 rounded-lg board-surface-danger p-3">
-          <div class="grid grid-cols-2 gap-2" role="group" :aria-label="t('app.attackSelectionMode')">
-            <button
-              type="button"
-              data-testid="verification-attack-mode-exhaustive"
-              class="board-run-mode board-run-mode--adversarial"
-              :aria-pressed="verificationForm.attackMode === 'ANY_UP_TO_BUDGET'"
-              :disabled="isVerifying"
-              @click="setAttackMode(verificationForm, 'ANY_UP_TO_BUDGET')"
-            >
-              {{ t('app.attackModeExhaustive') }}
-            </button>
-            <button
-              type="button"
-              data-testid="verification-attack-mode-exact"
-              class="board-run-mode board-run-mode--adversarial"
-              :aria-pressed="verificationForm.attackMode === 'EXACT_POINTS'"
-              :disabled="isVerifying"
-              @click="setAttackMode(verificationForm, 'EXACT_POINTS')"
-            >
-              {{ t('app.attackModeExact') }}
-            </button>
-          </div>
-
-          <p class="text-xs leading-4 board-text-danger">
-            {{ verificationForm.attackMode === 'ANY_UP_TO_BUDGET'
-              ? t('app.verificationAttackExhaustiveHint')
-              : t('app.verificationAttackExactHint') }}
-          </p>
-
-          <div v-if="verificationForm.attackMode === 'EXACT_POINTS'" class="space-y-1.5" data-testid="verification-attack-points"
-            role="group" :aria-label="t('app.attackModeExact')"
-            :aria-describedby="verificationAttackConfigurationError ? 'verification-attack-points-invalid' : undefined">
-            <label
-              v-for="point in boardAttackSurface.points"
-              :key="point.key"
-              class="board-form-label board-attack-point"
-            >
-              <input
-                type="checkbox"
-                :checked="verificationForm.selectedAttackPointKeys.includes(point.key)"
-                :disabled="isVerifying || !point.selectable"
-                :data-testid="`verification-attack-point-${point.key}`"
-                @change="toggleAttackPoint(verificationForm, point.key)"
-              />
-              <span class="material-symbols-outlined text-base board-text-danger" aria-hidden="true">
-                {{ point.kind === 'DEVICE' ? 'memory' : 'conversion_path' }}
-              </span>
-              <span class="min-w-0 flex-1 break-words">{{ point.label }}</span>
-              <span class="shrink-0 board-form-label">
-                {{ point.kind === 'DEVICE' ? t('app.device') : t('app.automationLink') }}
-              </span>
-            </label>
-          </div>
-
-          <!-- Attack budget (exhaustive verification only) -->
-          <div v-if="verificationForm.attackMode === 'ANY_UP_TO_BUDGET'">
-          <div class="mb-2 flex items-center justify-between gap-2">
-            <label for="verification-attack-budget" class="board-form-label min-w-0">
-              {{ t('app.attackBudgetLabel') }}:
-              <span class="board-text-danger">{{ verificationForm.attackBudget }} / {{ attackBudgetMax }}</span>
-            </label>
-            <InfoTooltip
-              :text="t('app.verificationAttackBudgetHint', { limit: attackBudgetMax, surface: attackSurfacePointCount })"
-              :label="t('app.showHelpFor', { topic: t('app.attackBudgetLabel') })"
-              placement="left"
-              tone="danger"
-              test-id="verification-attack-budget-help"
-            />
-          </div>
-          <input
-            id="verification-attack-budget"
-            v-model.number="verificationForm.attackBudget"
-            data-testid="verification-attack-budget"
-            :disabled="isVerifying"
-            type="range"
-            min="1"
-            :max="attackBudgetMax"
-            :aria-invalid="Boolean(verificationAttackConfigurationError)"
-            :aria-describedby="verificationAttackConfigurationError ? 'verification-attack-budget-invalid' : undefined"
-            class="board-run-range board-run-range--adversarial w-full"
-          />
-          <div class="flex justify-between text-[length:var(--iot-font-min)] board-text-danger mt-1">
-            <span>1</span>
-            <span>{{ attackBudgetMax }}</span>
-          </div>
-          <p v-if="attackBudgetIsCapped" class="mt-1 text-xs font-semibold leading-4 board-text-warning" data-testid="verification-attack-budget-cap">
-            {{ t('app.attackBudgetCappedHint', { surface: attackSurfacePointCount, limit: attackBudgetMax }) }}
-          </p>
-          <p v-if="verificationAttackConfigurationError" id="verification-attack-budget-invalid" class="mt-1 text-xs font-semibold leading-4 board-text-danger" data-testid="verification-attack-budget-invalid">
-            {{ verificationAttackConfigurationError }}
-          </p>
-          </div>
-          <p v-else-if="verificationAttackConfigurationError" id="verification-attack-points-invalid" class="text-xs font-semibold leading-4 board-text-danger" data-testid="verification-attack-points-invalid">
-            {{ verificationAttackConfigurationError }}
-          </p>
-        </div>
-
-        <FormalRunSettings
-          kind="verification"
-          v-model:privacy="verificationForm.enablePrivacy"
-          v-model:async-mode="verificationForm.isAsync"
-          :disabled="isVerifying"
-          :privacy-required="hasPrivacySpecification"
-        />
-
-        </template>
-        <!-- Async Progress (visible when async verification is running) -->
-        <div v-if="verificationPanelTracksRun && asyncVerificationActive" class="space-y-1">
-          <div class="flex items-center justify-between text-xs">
-            <span class="board-text-success font-medium">{{ formatWatchedTaskStatus(asyncVerificationTask.statusKey, cancellingVerificationTask) }}</span>
-            <div v-if="asyncVerificationTask.taskId" class="flex items-center gap-2">
-              <span class="board-text-success font-semibold">{{ asyncVerificationTask.progress }}%</span>
-              <HintTooltip :content="t('app.cancelVerificationTask')">
-                <button
-                  type="button"
-                  class="board-panel-icon-action"
-                  :disabled="cancellingVerificationTask || isWatchedTaskCancelled('verification', asyncVerificationTask.taskId)"
-                  :aria-label="t('app.cancelVerificationTask')"
-                  @click="cancelAsyncVerification"
-                >
-                  <span class="material-symbols-outlined text-sm" aria-hidden="true">{{ cancellingVerificationTask ? 'hourglass_empty' : 'cancel' }}</span>
-                </button>
-              </HintTooltip>
-            </div>
-          </div>
-          <div class="w-full h-2 board-chip-success rounded-full overflow-hidden">
-            <div
-              class="h-full bg-[color:var(--success)] transition-all duration-500 ease-out"
-              :class="{ 'animate-pulse': !asyncVerificationTask.taskId }"
-              :style="{ width: asyncVerificationTask.taskId ? `${asyncVerificationTask.progress}%` : '35%' }"
-            />
-          </div>
-        </div>
-
-      </div>
-      <div class="board-run-panel__footer">
-        <!-- Run Verification Button -->
-        <button
-          @click="handleVerify"
-          data-testid="run-verification"
-          :disabled="isVerifying || Boolean(verificationRunBlockedReason)"
-          :aria-describedby="verificationRunBlockedDescriptionId"
-          class="board-panel-submit"
-        >
-          <template v-if="!isBoardDataReady && failedBoardDataKeys.length === 0">
-            <span class="material-symbols-outlined text-sm animate-spin">sync</span>
-            {{ t('app.loading') }}
-          </template>
-          <template v-else-if="isVerifying && verificationPanelTracksRun">
-            <span class="material-symbols-outlined text-sm animate-spin">sync</span>
-            {{ t('app.verifying') }}
-          </template>
-          <template v-else>
-            <span class="material-symbols-outlined text-sm">play_arrow</span>
-            {{ verificationForm.isAsync ? t('app.createVerificationTask') : t('app.runVerificationNow') }}
-          </template>
-        </button>
-        <p
-          v-if="verificationRunBlockedDescriptionId === 'verification-run-blocked-reason'"
-          id="verification-run-blocked-reason"
-          data-testid="verification-run-blocked-reason"
-          class="text-xs leading-5 board-text-warning"
-          role="status"
-        >
-          {{ verificationRunBlockedReason }}
-        </p>
-      </div>
+      <VerificationRunControls v-bind="{
+        verificationForm, verificationPanelTracksRun, asyncVerificationActive, asyncVerificationTask,
+        boardAttackSurface, isBoardDataReady, failedBoardDataKeys, isVerifying,
+        runningVerificationTask, cancellingVerificationTask, hasPrivacySpecification, hasModeledAttackEffect,
+        attackBudgetIsCapped, attackBudgetMax, attackSurfacePointCount, fuzzVerificationHandoff,
+        fuzzVerificationHandoffNoticeKey, verificationAttackConfigurationError, verificationRunBlockedDescriptionId, verificationRunBlockedReason,
+        toggleAttackPoint, setAttackMode, setVerificationAttackEnabled, isWatchedTaskCancelled,
+        formatWatchedTaskStatus, cancelAsyncVerification, handleVerify
+      }" />
     </div>
 
 
@@ -14746,233 +13354,14 @@ const attackSelectionSummary = (
           </HintTooltip>
         </div>
       </div>
-      <!-- Simulation Content -->
-      <div class="board-run-panel__body iot-scroll-region p-3 space-y-3">
-        <BackgroundTaskSummary v-if="simulationPanelTracksRun && runningSimulationTask" kind="simulation" :task="runningSimulationTask" />
-        <template v-if="!simulationPanelTracksRun || !asyncSimulationActive">
-        <p class="text-xs leading-relaxed board-text-muted">{{ t('household.simulationScope') }}</p>
-        <!-- Steps -->
-        <div class="board-card p-3 rounded-xl">
-          <div class="mb-2 flex items-center justify-between gap-3">
-            <div class="flex min-w-0 items-center gap-3">
-              <label for="simulation-steps-input" class="board-form-label">{{ t('app.simulationSteps') }}</label>
-              <InfoTooltip :text="t('app.simulationStepsHint')"
-                :label="t('app.showHelpFor', { topic: t('app.simulationSteps') })"
-                test-id="simulation-steps-help" />
-            </div>
-            <input
-              id="simulation-steps-input"
-              v-model.number="simulationForm.steps"
-              data-testid="simulation-steps-input"
-              :disabled="isSimulating"
-              type="number"
-              :min="SIMULATION_STEPS_MIN"
-              :max="SIMULATION_STEPS_MAX"
-              step="1"
-              inputmode="numeric"
-              class="board-field w-20 text-center"
-              @change="commitSimulationStepsInput"
-              @blur="commitSimulationStepsInput"
-              @keydown.enter.prevent="commitSimulationStepsInput"
-            />
-          </div>
-          <div class="flex items-center gap-3">
-            <HintTooltip :content="t('app.decreaseSimulationSteps')">
-              <button
-                type="button"
-                data-testid="simulation-steps-decrease"
-                class="board-panel-icon-action"
-                :disabled="isSimulating || normalizeSimulationStepsControlValue(simulationForm.steps) <= SIMULATION_STEPS_MIN"
-                :aria-label="t('app.decreaseSimulationSteps')"
-                @click="adjustSimulationSteps(-1)"
-              >
-                <span class="material-symbols-outlined text-lg" aria-hidden="true">remove</span>
-              </button>
-            </HintTooltip>
-            <input
-              v-model.number="simulationForm.steps"
-              data-testid="simulation-steps-range"
-              :aria-label="t('app.simulationSteps')"
-              :disabled="isSimulating"
-              type="range"
-              :min="SIMULATION_STEPS_MIN"
-              :max="SIMULATION_STEPS_MAX"
-              step="1"
-              class="board-run-range flex-1"
-            />
-            <HintTooltip :content="t('app.increaseSimulationSteps')">
-              <button
-                type="button"
-                data-testid="simulation-steps-increase"
-                class="board-panel-icon-action"
-                :disabled="isSimulating || normalizeSimulationStepsControlValue(simulationForm.steps) >= SIMULATION_STEPS_MAX"
-                :aria-label="t('app.increaseSimulationSteps')"
-                @click="adjustSimulationSteps(1)"
-              >
-                <span class="material-symbols-outlined text-lg" aria-hidden="true">add</span>
-              </button>
-            </HintTooltip>
-          </div>
-        </div>
-
-        <!-- Attack Mode -->
-        <div class="board-card p-3 rounded-xl">
-          <div class="flex items-center justify-between gap-3">
-            <div class="flex items-center gap-3">
-              <div class="w-8 h-8 shrink-0 board-chip-danger rounded-lg flex items-center justify-center">
-                <span class="material-symbols-outlined board-text-danger text-lg">warning</span>
-              </div>
-              <label class="board-form-label">
-                {{ t('app.attackMode') }}
-              </label>
-            </div>
-            <ToggleSwitch
-              :checked="simulationForm.isAttack"
-              :label="t('app.attackMode')"
-              tone="adversarial"
-              test-id="simulation-attack-toggle"
-              :disabled="isSimulating || (!simulationForm.isAttack && !hasModeledAttackEffect)"
-              :describedby-id="!hasModeledAttackEffect ? 'simulation-attack-unavailable' : undefined"
-              @change="setSimulationAttackEnabled"
-            />
-          </div>
-          <p
-            v-if="!hasModeledAttackEffect"
-            id="simulation-attack-unavailable"
-            data-testid="simulation-attack-unavailable"
-            class="mt-2 text-xs leading-4 board-text-warning"
-          >
-            {{ t('app.attackNoModeledEffect') }}
-          </p>
-        </div>
-
-        <div v-if="simulationForm.isAttack && hasModeledAttackEffect" class="space-y-2 rounded-lg board-surface-danger p-3">
-          <p class="text-xs leading-4 board-text-danger">{{ t('app.simulationAttackExactHint') }}</p>
-          <div class="space-y-1.5" data-testid="simulation-attack-points"
-            role="group" :aria-label="t('app.attackModeExact')"
-            :aria-describedby="simulationAttackConfigurationError ? 'simulation-attack-points-invalid' : undefined">
-            <label
-              v-for="point in boardAttackSurface.points"
-              :key="point.key"
-              class="board-form-label board-attack-point"
-            >
-              <input
-                type="checkbox"
-                :checked="simulationForm.selectedAttackPointKeys.includes(point.key)"
-                :disabled="isSimulating || !point.selectable"
-                :data-testid="`simulation-attack-point-${point.key}`"
-                @change="toggleAttackPoint(simulationForm, point.key)"
-              />
-              <span class="material-symbols-outlined text-base board-text-danger" aria-hidden="true">
-                {{ point.kind === 'DEVICE' ? 'memory' : 'conversion_path' }}
-              </span>
-              <span class="min-w-0 flex-1 break-words">{{ point.label }}</span>
-              <span class="shrink-0 board-form-label">
-                {{ point.kind === 'DEVICE' ? t('app.device') : t('app.automationLink') }}
-              </span>
-            </label>
-          </div>
-          <p v-if="simulationAttackConfigurationError" id="simulation-attack-points-invalid" class="text-xs font-semibold leading-4 board-text-danger" data-testid="simulation-attack-points-invalid">
-            {{ simulationAttackConfigurationError }}
-          </p>
-        </div>
-
-        <FormalRunSettings
-          kind="simulation"
-          v-model:privacy="simulationForm.enablePrivacy"
-          v-model:async-mode="simulationForm.isAsync"
-          :disabled="isSimulating"
-        />
-
-        <!-- Save History -->
-        <div v-if="!simulationForm.isAsync" class="board-card p-3 rounded-xl">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-3">
-              <div class="w-8 h-8 shrink-0 board-chip-info rounded-lg flex items-center justify-center">
-                <span class="material-symbols-outlined board-text-info text-lg">history</span>
-              </div>
-              <label class="board-form-label">
-                {{ t('app.saveToHistory') }}
-              </label>
-            </div>
-            <ToggleSwitch
-              :checked="simulationForm.saveToHistory"
-              :label="t('app.saveToHistory')"
-              test-id="simulation-save-history"
-              :disabled="isSimulating"
-              @change="value => simulationForm.saveToHistory = value"
-            />
-          </div>
-        </div>
-
-        </template>
-        <!-- Async Progress (visible when async simulation is running) -->
-        <div v-if="isSimulating && asyncSimulationActive" class="space-y-1">
-          <div class="flex items-center justify-between text-xs">
-            <span class="board-text-info font-medium">{{ t('app.progress') }}</span>
-            <div v-if="asyncSimulationTask.taskId" class="flex items-center gap-2">
-              <span class="board-text-info">{{ asyncSimulationTask.progress }}%</span>
-              <HintTooltip :content="t('app.cancelSimulationTask')">
-                <button
-                  type="button"
-                  class="board-panel-icon-action"
-                  :disabled="cancellingSimulationTask || isWatchedTaskCancelled('simulation', asyncSimulationTask.taskId)"
-                  :aria-label="t('app.cancelSimulationTask')"
-                  @click="cancelAsyncSimulation"
-                >
-                  <span class="material-symbols-outlined text-sm" aria-hidden="true">{{ cancellingSimulationTask ? 'hourglass_empty' : 'cancel' }}</span>
-                </button>
-              </HintTooltip>
-            </div>
-          </div>
-          <div class="w-full h-2 board-chip-info rounded-full overflow-hidden">
-            <div 
-              class="h-full bg-[color:var(--success)] transition-all duration-300"
-              :class="{ 'animate-pulse': !asyncSimulationTask.taskId }"
-              :style="{ width: asyncSimulationTask.taskId ? `${asyncSimulationTask.progress}%` : '35%' }"
-            ></div>
-          </div>
-          <div class="text-xs board-text-info text-center">{{ formatWatchedTaskStatus(asyncSimulationTask.statusKey, cancellingSimulationTask) }}</div>
-        </div>
-
-      </div>
-      <div class="board-run-panel__footer">
-        <!-- Simulate Button -->
-        <button
-          @click="runSimulation"
-          data-testid="run-simulation"
-          :disabled="isSimulating || Boolean(simulationRunBlockedReason)"
-          :aria-describedby="simulationRunBlockedDescriptionId"
-          class="board-panel-submit"
-        >
-          <template v-if="!isBoardDataReady && failedBoardDataKeys.length === 0">
-            <span class="material-symbols-outlined text-sm animate-spin">sync</span>
-            {{ t('app.loading') }}
-          </template>
-          <template v-else-if="isSimulating">
-            <span class="material-symbols-outlined text-sm animate-spin">sync</span>
-            {{ simulationForm.isAsync ? t('app.runningAsync') : t('app.running') }}
-          </template>
-          <template v-else>
-            <span class="material-symbols-outlined text-sm">play_arrow</span>
-            {{ simulationForm.isAsync ? t('app.createSimulationTask') : t('app.runSimulationNow') }}
-          </template>
-        </button>
-        <p
-          v-if="simulationRunBlockedDescriptionId === 'simulation-run-blocked-reason'"
-          id="simulation-run-blocked-reason"
-          data-testid="simulation-run-blocked-reason"
-          class="text-xs leading-5 board-text-warning"
-          role="status"
-        >
-          {{ simulationRunBlockedReason }}
-        </p>
-      </div>
-    </div>
-
-    <!-- Floating panels -->
-    <div>
-
+      <SimulationRunControls v-bind="{
+        simulationForm, simulationPanelTracksRun, asyncSimulationActive, asyncSimulationTask,
+        boardAttackSurface, isBoardDataReady, failedBoardDataKeys, isSimulating,
+        runningSimulationTask, cancellingSimulationTask, hasModeledAttackEffect, simulationAttackConfigurationError,
+        simulationRunBlockedDescriptionId, simulationRunBlockedReason, toggleAttackPoint, setSimulationAttackEnabled,
+        isWatchedTaskCancelled, formatWatchedTaskStatus, cancelAsyncSimulation, runSimulation,
+        adjustSimulationSteps, commitSimulationStepsInput, normalizeSimulationStepsControlValue
+      }" />
     </div>
 
     <DeviceDialog
@@ -15320,379 +13709,25 @@ const attackSelectionSummary = (
           <FailureDetails v-if="runFailureDiagnostics.verification" v-bind="runFailureDiagnostics.verification" />
         </div>
 
-        <div v-else-if="verificationResult" class="space-y-4">
-          <!-- Stale Warning -->
-          <div
-            v-if="verificationRunNeedsReverify"
-            data-testid="verification-result-stale-banner"
-            role="status"
-            class="board-run-notice flex items-start gap-2 board-surface-warning board-text-warning"
-          >
-            <span class="material-symbols-outlined text-base" aria-hidden="true">history</span>
-            <div class="min-w-0">
-              <p v-if="verificationFixApplied" data-testid="verification-fix-applied" class="mb-1 font-semibold">{{ t('app.fixAppliedWithSignedEvidence') }}</p>
-              <p>{{ verificationRunRepairBlock && t(verificationRunRepairBlock) }}</p>
-            </div>
-          </div>
-          <div
-            v-else-if="verificationRunRepairBlock"
-            data-testid="verification-result-comparison-banner"
-            role="status"
-            class="board-run-notice flex items-start gap-2 board-surface-warning board-text-warning"
-          >
-            <span class="material-symbols-outlined text-base" aria-hidden="true">info</span>
-            <span>{{ t(verificationRunRepairBlock) }}</span>
-          </div>
-
-          <!--
-            The count grid. Its heading is `sr-only`: the dialog title already says "Verification
-            Result" two lines above, and the three column labels name what the numbers are, so a
-            visible "Verification Summary" between them was a third statement of the same thing. The
-            heading stays in the accessibility tree because `aria-labelledby` needs a target.
-          -->
-          <section aria-labelledby="verification-summary-title">
-            <h4 id="verification-summary-title" class="sr-only">{{ t('app.verificationSummary') }}</h4>
-            <div class="verification-summary grid grid-cols-3 gap-px overflow-hidden rounded-lg border board-border-subtle board-bg-control">
-              <div class="board-card flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                <div class="board-form-label">{{ t('app.satisfied') }}</div>
-                <div class="text-lg font-semibold board-text-success">{{ verificationSpecResultSummary.satisfied }}</div>
-              </div>
-              <div class="board-card flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                <div class="board-form-label">{{ t('app.violated') }}</div>
-                <div class="text-lg font-semibold board-text-danger">{{ verificationSpecResultSummary.violated }}</div>
-              </div>
-              <div class="board-card flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                <div class="board-form-label">{{ t('app.inconclusive') }}</div>
-                <div class="text-lg font-semibold board-text-warning">{{ verificationSpecResultSummary.inconclusive }}</div>
-              </div>
-            </div>
-          </section>
-
-
-          <p v-if="verificationEvidenceShortfall > 0"
-            class="board-run-notice board-surface-warning board-text-warning"
-            data-testid="verification-evidence-shortfall">
-            {{ t('app.someViolationsHaveNoReplayableCounterexample') }}
-          </p>
-          <p v-if="getVerificationOutcome(verificationResult) === 'INCONCLUSIVE' && verificationResult.traces.length"
-            class="board-run-notice board-surface-warning board-text-warning">
-            {{ t('app.inconclusiveEvidenceSummary', { counterexamples: verificationResult.traces.length }) }}
-          </p>
-
-          <section v-if="verificationEvidenceGroups.length" data-testid="spec-results-section" aria-labelledby="spec-results-title">
-            <h4 id="spec-results-title" class="board-section-title mb-3">{{ t('app.specResults') }}</h4>
-            <div class="space-y-3" data-testid="spec-results-list">
-              <article v-for="(group, groupIndex) in verificationEvidenceGroups" :key="group.result?.specId || `trace-${groupIndex}`"
-                :data-spec-id="group.result?.specId || group.traces[0]?.trace.violatedSpecId" class="iot-result-item">
-                <div class="iot-result-item__heading">
-                  <h4 class="iot-result-item__title" data-testid="spec-result-name">
-                    {{ group.result?.specificationLabel || group.traces[0]?.trace.violatedSpec?.name || t('app.unknownSpecification') }}
-                  </h4>
-                  <span v-if="group.result" class="iot-result-item__badge" :class="group.result.presentation.badgeClass">
-                    <span class="material-symbols-outlined text-sm" aria-hidden="true">{{ group.result.presentation.icon }}</span>
-                    {{ group.result.presentation.label }}
-                  </span>
-                </div>
-                <p class="board-copy mt-2 break-words" data-testid="spec-result-description">
-                  {{ group.result?.description || getTraceSpecDisplayTitle(group.traces[0]?.trace) }}
-                </p>
-                <p v-if="group.result?.triggerDetail" class="mt-2 text-xs leading-relaxed"
-                  :class="group.result.triggerWarning ? 'board-text-warning' : 'board-text-muted'"
-                  data-testid="spec-result-trigger-evidence">{{ group.result.triggerDetail }}</p>
-                <div v-for="({ trace, index }) in group.traces" :key="index" class="mt-3">
-                  <div class="verification-trace__header">
-                    <span class="text-xs board-text-muted">{{ t('app.violationNumber', { index: index + 1 }) }} · {{ t('app.statesCount', { count: trace.states.length }) }}</span>
-                    <div class="verification-trace__actions">
-                      <button
-                        v-if="canFixVerificationResultTrace(trace)"
-                        type="button"
-                        data-testid="verification-trace-fix"
-                        class="iot-dialog-btn iot-dialog-btn--ghost"
-                        :disabled="isSimulationPlaybackActive"
-                        @click="openFixForVerificationResultTrace(trace)"
-                      >
-                        <!-- aria-hidden, or the ligature text joins the accessible name: this button
-                             announced as "build Fix Rules" and its sibling as "play_arrow View", which
-                             is what a name-based query (or a screen reader) actually receives. -->
-                        <span class="material-symbols-outlined text-xs" aria-hidden="true">build</span>
-                        {{ t('app.fixRules') }}
-                      </button>
-                      <button
-                        type="button"
-                        @click="selectAndPlayTrace(index)"
-                        :disabled="isSimulationPlaybackActive"
-                        data-testid="verification-trace-replay"
-                        class="iot-dialog-btn iot-dialog-btn--primary"
-                      >
-                        <span class="material-symbols-outlined text-xs" aria-hidden="true">play_arrow</span>
-                        {{ t('app.replay') }}
-                        <span v-if="isSimulationPlaybackActive" class="text-xs">({{ t('app.active') }})</span>
-                      </button>
-                    </div>
-                  </div>
-                  <!-- Why Fix is withheld. Without this the button simply vanished, which reads as a bug. -->
-                  <p
-                    v-if="!verificationRunNeedsReverify && verificationResultTraceRepairBlock(trace)"
-                    data-testid="verification-trace-fix-unavailable"
-                    class="board-run-notice mb-2 board-surface-warning board-text-warning"
-                  >
-                    {{ t(verificationResultTraceRepairBlock(trace)!) }}
-                  </p>
-                </div>
-                <template v-if="group.result">
-                  <details class="spec-formula-disclosure" data-testid="spec-result-formula-details">
-                    <summary class="text-xs font-medium board-text-muted">
-                      <span class="material-symbols-outlined spec-formula-disclosure__chevron" aria-hidden="true">chevron_right</span>
-                      <span>{{ t('app.formulaPreview') }}</span>
-                      <span class="rounded board-card board-card--muted px-1.5 py-0.5 font-mono" data-testid="spec-result-formula-kind">{{ group.result.formulaKind }}</span>
-                    </summary>
-                    <p class="mt-2 whitespace-pre-wrap break-all rounded board-card board-card--muted p-2 font-mono text-xs leading-relaxed board-text-muted" data-testid="spec-result-formula">{{ group.result.formula }}</p>
-                  </details>
-                  <div v-if="group.result.variableSourceLabels.length" class="mt-2 flex flex-wrap gap-1">
-                    <span v-for="entry in group.result.variableSourceLabels" :key="entry.key"
-                      class="rounded border px-1.5 py-0.5 text-xs font-semibold"
-                      :class="entry.unresolved ? 'board-chip-danger board-text-danger border-[color:var(--danger-border)]' : 'board-border-subtle board-bg-control board-text-muted'"
-                      data-testid="spec-result-variable-source">{{ entry.label }}</span>
-                  </div>
-                  <details v-if="group.result.specId || group.result.expression" class="verification-result-disclosure mt-2 text-xs board-text-muted">
-                    <summary class="cursor-pointer font-semibold">{{ t('app.technicalDetails') }}</summary>
-                    <div class="mt-1 grid gap-1 sm:grid-cols-[9rem_minmax(0,1fr)]">
-                      <span class="font-medium">{{ t('app.actualCheckedExpression') }}</span>
-                      <code class="break-all rounded board-bg-muted px-2 py-1 board-text-strong">{{ group.result.expression }}</code>
-                      <span class="font-medium">{{ t('app.specificationTechnicalId') }}</span>
-                      <code class="break-all rounded board-bg-muted px-2 py-1 board-text-strong">{{ group.result.specId }}</code>
-                    </div>
-                  </details>
-                </template>
-                <details v-else-if="group.traces[0]?.trace.violatedSpecId" class="verification-result-disclosure mt-2 text-xs board-text-muted">
-                  <summary class="cursor-pointer font-semibold">{{ t('app.technicalDetails') }}</summary>
-                  <div class="mt-1 grid gap-1 sm:grid-cols-[9rem_minmax(0,1fr)]">
-                    <span class="font-medium">{{ t('app.specificationTechnicalId') }}</span>
-                    <code class="break-all rounded board-bg-muted px-2 py-1 board-text-strong">{{ group.traces[0].trace.violatedSpecId }}</code>
-                  </div>
-                </details>
-              </article>
-            </div>
-          </section>
-
-          <!--
-            The checked model, as a named scene-level artifact.
-
-            It belongs to the *run*, not to any counterexample: one model is checked, and every
-            counterexample the run produced came out of that same model. It used to sit in the
-            counterexample-details dialog, which implied one model per counterexample and put a
-            scene-level artifact behind a per-evidence surface. It was also a footer
-            `--secondary` button, i.e. styled as an afterthought next to Close, which is how users
-            failed to find it at all.
-
-            Stated with what the model covers, so the reader knows what they are downloading before
-            they click, and disabled-with-reason rather than hidden when the run stores no model —
-            a control that silently vanishes reads as a missing feature.
-          -->
-          <section
-            v-if="verificationResult.modelSnapshot"
-            aria-labelledby="verification-run-artifact-title"
-            data-testid="verification-run-artifact"
-          >
-            <h4 id="verification-run-artifact-title" class="board-section-title mb-2">
-              {{ t('app.runArtifact') }}
-            </h4>
-            <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border board-border-subtle board-bg-muted p-4">
-              <div class="verification-run-artifact__copy">
-                <p class="text-xs font-semibold board-text-strong">{{ t('app.smvModelArtifactTitle') }}</p>
-                <p class="mt-0.5 text-xs leading-5 board-text-muted">
-                  {{ t('app.smvModelArtifactScope', {
-                    devices: verificationResult.modelSnapshot.deviceCount,
-                    rules: verificationResult.modelSnapshot.ruleCount,
-                    specs: verificationResult.modelSnapshot.specificationCount
-                  }) }}
-                </p>
-                <p
-                  v-if="!verificationRunSmvAvailable"
-                  class="mt-1 text-xs leading-5 board-text-warning"
-                  data-testid="verification-result-smv-unavailable"
-                >
-                  {{ t(verificationSmvUnavailableReason) }}
-                </p>
-              </div>
-              <button
-                type="button"
-                class="iot-dialog-btn iot-dialog-btn--primary shrink-0"
-                data-testid="verification-result-download-smv"
-                :disabled="!verificationRunSmvAvailable"
-                @click="downloadCurrentVerificationRunSmv()"
-              >
-                <span class="material-symbols-outlined" aria-hidden="true">download</span>
-                {{ t('app.downloadSmvModel') }}
-              </button>
-            </div>
-          </section>
-
-          <!-- Run Context (Collapsible, merged) -->
-          <details class="verification-result-disclosure group border-t board-border-subtle pt-3" data-testid="run-context-section">
-            <summary class="flex cursor-pointer list-none items-center justify-between text-sm font-semibold board-text-strong hover:board-text-strong">
-              <span class="inline-flex items-center gap-2">
-                <span class="material-symbols-outlined text-lg board-text-muted" aria-hidden="true">inventory_2</span>
-                {{ t('app.runContext') }}
-              </span>
-              <span class="material-symbols-outlined transition-transform group-open:rotate-180" aria-hidden="true">expand_more</span>
-            </summary>
-            <div class="mt-3 space-y-3">
-              <!-- Model Snapshot -->
-              <div class="board-bg-muted border board-border-subtle rounded-lg p-3">
-                <h5 class="board-section-title mb-2">{{ t('app.modelRunSnapshotTitle') }}</h5>
-                <p class="text-xs board-text-muted mb-2">
-                  {{ t('app.modelRunSnapshotSummary', {
-                    time: formatRunTimestamp(verificationResult.modelSnapshot.capturedAt),
-                    devices: verificationResult.modelSnapshot.deviceCount,
-                    rules: verificationResult.modelSnapshot.ruleCount,
-                    specs: verificationResult.modelSnapshot.specificationCount,
-                    variables: verificationResult.modelSnapshot.environmentVariableCount,
-                    templates: verificationResult.modelSnapshot.deviceTemplateCount
-                  }) }}
-                </p>
-                <div
-                  class="mt-2 rounded-md border px-3 py-2 text-xs font-semibold leading-5"
-                  :class="verificationBoardComparison === 'UNCHANGED'
-                    ? 'board-border-subtle board-chip-success board-text-success'
-                    : hasRunBoardDifference(verificationBoardComparison)
-                      ? 'board-surface-warning board-text-warning'
-                      : 'board-border-subtle board-bg-muted board-text-strong'"
-                  data-testid="verification-board-comparison"
-                  :data-state="verificationBoardComparison"
-                >
-                  {{ verificationBoardComparison === 'UNCHANGED'
-                    ? t('app.runBoardInputUnchanged')
-                    : verificationBoardComparison === 'CHANGED'
-                      ? t('app.runBoardInputChanged')
-                      : verificationBoardComparison === 'SEMANTICS_CHANGED'
-                        ? t('app.runBoardSemanticsChanged')
-                      : verificationBoardComparison === 'UNAVAILABLE'
-                        ? t(loadingCurrentBoardModelFingerprints
-                          ? 'app.runBoardComparisonLoading' : 'app.runBoardComparisonUnavailable')
-                        : t('app.runBoardNotCompared') }}
-                </div>
-              </div>
-
-              <!-- Model Assumptions -->
-              <div class="board-bg-muted border board-border-subtle rounded-lg p-3">
-                <h5 class="board-section-title mb-2">{{ t('app.modelAssumptions') }}</h5>
-                <div
-                  v-if="!verificationModelSemanticsConsistent"
-                  class="mb-2 rounded board-surface-warning px-2 py-1.5 text-xs font-semibold board-text-warning"
-                >
-                  {{ t('app.modelSemanticsUnavailable') }}
-                </div>
-                <div class="space-y-2 text-xs leading-5 board-text-muted">
-                  <div v-if="verificationModelSemanticsConsistent" class="flex items-start gap-2">
-                    <span class="material-symbols-outlined text-base board-text-info">landscape</span>
-                    <span>{{ t('app.environmentEvolutionIncluded') }}</span>
-                  </div>
-                  <div v-if="verificationModelSemanticsConsistent" class="flex items-start gap-2">
-                    <span class="material-symbols-outlined text-base board-text-success">verified_user</span>
-                    <span>{{ t('app.trustPropagationIncluded') }}</span>
-                  </div>
-                  <div v-if="verificationModelSemanticsConsistent" class="flex items-start gap-2">
-                    <span class="material-symbols-outlined text-base board-text-info">sync_alt</span>
-                    <span>{{ t('app.labelPropagationScopeSummary') }}</span>
-                  </div>
-                  <div v-if="verificationModelSemanticsConsistent" class="flex items-start gap-2">
-                    <span class="material-symbols-outlined text-base" :class="verificationResult.isAttack ? 'board-text-danger' : 'board-text-muted'">security</span>
-                    <span>
-                      {{ verificationResult.isAttack
-                        ? attackSelectionSummary(verificationResult.modelSemantics, verificationResult.attackBudget, 'verification')
-                        : t('app.verificationNoAttackCoverage') }}
-                    </span>
-                  </div>
-                  <div v-if="verificationModelSemanticsConsistent" class="flex items-start gap-2">
-                    <span class="material-symbols-outlined text-base" :class="verificationResult.enablePrivacy ? 'board-text-info' : 'board-text-muted'">shield_lock</span>
-                    <span>
-                      {{ verificationResult.enablePrivacy
-                        ? t('app.privacyPropagationIncluded')
-                        : t('app.privacyPropagationNotIncluded') }}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <!--
-                The solver's own words, restored.
-                The dialog-consolidation pass deleted this disclosure and a later sweep deleted its
-                now-orphaned label as dead code, which together removed the ONLY place a NuSMV message can
-                reach a user. `nusmvOutput` is still captured by the executor, persisted on the run,
-                mapped through every DTO and required by the client contract validator — it was carried the
-                whole way and rendered nowhere.
-
-                What that costs is not cosmetic. NuSMV reports conditions the parser does not model, and at
-                least one of them is an explicit trust warning: a model whose fair-states set is empty
-                prints "This might make results of model checking not trustable" and then answers every
-                specification `true` — measured directly against NuSMV 2.7.1 on a hand-built deadlocking
-                model. Today's generator emits total transition relations (every `case` carries a `TRUE:`
-                default, no `TRANS`/`FAIRNESS` sections), so that state is not reachable through the
-                product *right now*; this surface is what makes it visible if that ever changes, and it is
-                the only channel for any other solver diagnostic.
-
-                Placed in the run context because raw solver output describes the run, not one
-                counterexample. Kept behind a disclosure because it is a technical detail, not a verdict.
-              -->
-              <details
-                v-if="verificationResult.nusmvOutput"
-                class="verification-result-disclosure board-bg-muted border board-border-subtle rounded-lg p-3"
-                data-testid="verification-nusmv-output"
-              >
-                <summary class="cursor-pointer text-xs font-semibold board-text-strong hover:board-text-strong">
-                  {{ t('app.showNusmvDiagnosticOutput') }}
-                </summary>
-                <div class="iot-scroll-region mt-2 max-h-44 rounded-lg board-bg-muted p-3">
-                  <pre class="whitespace-pre-wrap font-mono text-xs leading-5 board-text-strong">{{ verificationResult.nusmvOutput }}</pre>
-                </div>
-              </details>
-            </div>
-          </details>
-
-          <div v-if="verificationGenerationWarningCounts.total > 0" class="p-4 rounded-xl board-surface-warning board-text-warning">
-            <div class="flex items-start gap-3">
-              <span class="material-symbols-outlined board-text-warning">report</span>
-              <div>
-                <div class="text-sm font-semibold">{{ t('app.generationWarnings') }}</div>
-                <p class="text-sm mt-1">
-                  {{ t('app.disabledRulesSkippedSpecs', { rules: verificationGenerationWarningCounts.disabledRuleCount, specs: verificationGenerationWarningCounts.skippedSpecCount }) }}
-                </p>
-                <ul v-if="verificationGenerationIssues.length > 0" class="mt-3 space-y-2">
-                  <li
-                    v-for="(issue, index) in verificationGenerationIssues"
-                    :key="`${issue.issueType}-${issue.itemLabel}-${index}`"
-                    class="border-l-2 board-border-subtle pl-3"
-                  >
-                    <div class="text-xs font-semibold board-text-warning">{{ issue.itemLabel }}</div>
-                    <div class="mt-0.5 text-xs leading-5 board-text-warning">{{ t(generationIssueReasonKey(issue)) }}</div>
-                  </li>
-                </ul>
-                <p v-else class="mt-2 text-xs board-text-warning">
-                  {{ t('app.generationIssueDetailsUnavailable') }}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <details
-            v-if="verificationCheckLogs.length > 0"
-            :open="getVerificationOutcome(verificationResult) === 'INCONCLUSIVE' || !verificationResult.modelComplete"
-            data-testid="verification-check-logs"
-            class="p-4 rounded-xl board-bg-muted border board-border-subtle"
-          >
-            <summary class="board-section-title cursor-pointer">{{ t('app.executionLogs') }}</summary>
-            <ol class="iot-scroll-region mt-2 max-h-44 space-y-0.5">
-              <li
-                v-for="(log, index) in verificationCheckLogs"
-                :key="index"
-                class="font-mono text-xs leading-5 board-text-strong break-words"
-              >
-                {{ log }}
-              </li>
-            </ol>
-          </details>
-        </div>
+        <VerificationEvidence
+          v-else-if="verificationResult"
+          :verification-result="verificationResult"
+          :verification-run-repair-block="verificationRunRepairBlock"
+          :verification-run-needs-reverify="verificationRunNeedsReverify"
+          :verification-fix-applied="verificationFixApplied"
+          :verification-model-semantics-consistent="verificationModelSemanticsConsistent"
+          :verification-board-comparison="verificationBoardComparison"
+          :loading-current-board-model-fingerprints="loadingCurrentBoardModelFingerprints"
+          :is-simulation-playback-active="isSimulationPlaybackActive"
+          :can-fix-verification-result-trace="canFixVerificationResultTrace"
+          :verification-result-trace-repair-block="verificationResultTraceRepairBlock"
+          :get-trace-spec-display-title="getTraceSpecDisplayTitle"
+          :format-run-timestamp="formatRunTimestamp"
+          :attack-selection-summary="attackSelectionSummary"
+          @fix="openFixForVerificationResultTrace"
+          @replay="selectAndPlayTrace"
+          @download-smv="downloadCurrentVerificationRunSmv"
+        />
 
       </div>
 
@@ -15866,10 +13901,13 @@ const attackSelectionSummary = (
     </template>
   </SimulationTimeline>
 
-  <!-- Keep the request owner mounted so hidden admission-unknown searches remain cancellable. -->
-  <FixResultDialog
+  <!-- After the first repair, retain its owner so hidden admission-unknown searches remain cancellable. -->
+  <component
+    :is="FixResultDialog"
+    v-if="FixResultDialog && fixTraceId !== null"
     ref="fixResultDialogRef"
     :visible="showFixDialog"
+    :get-opener="getFixDialogOpener"
     :trace-id="fixTraceId || 0"
     :violated-spec-id="fixViolatedSpecId"
     :violated-spec-name="fixViolatedSpecName"
@@ -15879,4 +13917,6 @@ const attackSelectionSummary = (
     @reverify="showFixDialog = false; reopenVerificationSettingsFromResult()"
     @model-semantics-changed="handleFixModelSemanticsChanged"
   />
+  <PendingFixDialog v-else-if="fixDialogLoading" :get-opener="getFixDialogOpener"
+    :is-repair-visible="isFixDialogVisible" @cancel="cancelPendingFixDialog" />
 </template>

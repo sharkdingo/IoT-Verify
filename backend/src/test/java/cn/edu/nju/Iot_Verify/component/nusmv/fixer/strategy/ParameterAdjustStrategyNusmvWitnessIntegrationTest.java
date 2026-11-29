@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -24,7 +25,8 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class ParameterAdjustStrategyNusmvWitnessIntegrationTest {
 
-    private static final String REQUIRED_NUSMV_VERSION = "NuSMV 2.7.1";
+    private static final Pattern SUPPORTED_NUSMV_BANNER =
+            Pattern.compile("(?m)^\\*{3} This is NuSMV 2\\.[67](?:\\.\\d+)?(?=\\s|$)");
 
     @TempDir
     Path tempDir;
@@ -86,7 +88,7 @@ class ParameterAdjustStrategyNusmvWitnessIntegrationTest {
             return;
         }
         if (isCi()) {
-            fail("NuSMV executable not found. CI must install NuSMV 2.7.1 and expose it via NUSMV_PATH or PATH.");
+            fail("NuSMV executable not found. CI must expose NuSMV 2.6 or 2.7 via NUSMV_PATH or PATH.");
         }
     }
 
@@ -121,15 +123,15 @@ class ParameterAdjustStrategyNusmvWitnessIntegrationTest {
     }
 
     private void requireNusmvVersionFromModelRun(String output) {
-        if (output.contains(REQUIRED_NUSMV_VERSION)) {
+        if (SUPPORTED_NUSMV_BANNER.matcher(output).find()) {
             return;
         }
         String firstLine = output.lines().findFirst().orElse(output);
         if (isCi()) {
-            fail("Expected " + REQUIRED_NUSMV_VERSION + " in CI, but NuSMV reported:\n" + firstLine);
+            fail("Expected NuSMV 2.6 or 2.7 in CI, but the executable reported:\n" + firstLine);
         }
         Assumptions.assumeTrue(false,
-                "NuSMV 2.7.1 required for this smoke test, but found: " + firstLine);
+                "NuSMV 2.6 or 2.7 required for this smoke test, but found: " + firstLine);
     }
 
     private String findNusmvExecutable() throws IOException, InterruptedException {

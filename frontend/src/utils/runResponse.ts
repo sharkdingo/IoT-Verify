@@ -14,9 +14,7 @@ import type {
 import type {
   AsyncTaskStatus,
   InteractiveOperationStatus,
-  TaskProgressStage,
-  TaskCancellationOutcome,
-  TaskCancellationResult
+  TaskProgressStage
 } from '@/types/task'
 import type {
   ImmediateTrace,
@@ -38,24 +36,9 @@ import { MODEL_TOKEN_SOURCE_SET } from '@/types/modelToken'
 import { isRunInitiator } from '@/types/model'
 import { validateModelPlaybackScene } from './playbackSceneResponse'
 import { normalizeModelRelation } from './modelRequest'
+import { RunResponseContractError, requireBoolean, requireInteger, requireRecord } from './runResponseContract'
 
-export const RUN_RESPONSE_INCOMPLETE_CODE = 'RUN_RESPONSE_INCOMPLETE'
-
-class RunResponseContractError extends Error {
-  readonly code = RUN_RESPONSE_INCOMPLETE_CODE
-
-  constructor(context: string, detail: string) {
-    super(`${context} returned an incomplete run result: ${detail}`)
-    this.name = 'RunResponseContractError'
-  }
-}
-
-const requireRecord = (value: unknown, context: string, field = 'result'): Record<string, any> => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new RunResponseContractError(context, `${field} must be an object`)
-  }
-  return value as Record<string, any>
-}
+export { RUN_RESPONSE_INCOMPLETE_CODE } from './runResponseContract'
 
 export const validateHistoryDeletionReceipt = (value: unknown): void => {
   const context = 'Saved history deletion'
@@ -87,29 +70,10 @@ const requireString = (
   return value[field]
 }
 
-const requireBoolean = (value: Record<string, any>, field: string, context: string): boolean => {
-  if (typeof value[field] !== 'boolean') {
-    throw new RunResponseContractError(context, `${field} must be boolean`)
-  }
-  return value[field]
-}
-
 const requireRunInitiator = (value: Record<string, any>, context: string) => {
   if (!isRunInitiator(value.initiator)) {
     throw new RunResponseContractError(context, 'initiator is invalid')
   }
-}
-
-const requireInteger = (
-  value: Record<string, any>,
-  field: string,
-  context: string,
-  min = 0
-): number => {
-  if (!Number.isSafeInteger(value[field]) || value[field] < min) {
-    throw new RunResponseContractError(context, `${field} must be an integer >= ${min}`)
-  }
-  return value[field]
 }
 
 const requireIntegerInRange = (
@@ -439,51 +403,6 @@ export const validateInteractiveOperationStatus = (value: unknown): InteractiveO
   }
   requireInteger(status, 'elapsedMs', context)
   return status as unknown as InteractiveOperationStatus
-}
-
-export const validateTaskCancellationResult = (
-  value: unknown,
-  expectedTaskId: number,
-  context: string
-): TaskCancellationResult => {
-  const result = requireRecord(value, context)
-  const taskId = requireInteger(result, 'taskId', context, 1)
-  if (taskId !== expectedTaskId) {
-    throw new RunResponseContractError(context, 'taskId does not match the cancellation request')
-  }
-  const cancellationAccepted = requireBoolean(result, 'cancellationAccepted', context)
-  const executionMayStillBeStopping = requireBoolean(result, 'executionMayStillBeStopping', context)
-  const outcomes = new Set<TaskCancellationOutcome>([
-    'ACCEPTED',
-    'ALREADY_CANCELLED',
-    'ALREADY_COMPLETED',
-    'ALREADY_FAILED',
-    'NO_LONGER_CANCELLABLE'
-  ])
-  if (!outcomes.has(result.cancellationOutcome)) {
-    throw new RunResponseContractError(context, 'cancellationOutcome is invalid')
-  }
-  if (!isAsyncTaskStatus(result.taskStatus)) {
-    throw new RunResponseContractError(context, 'taskStatus is invalid')
-  }
-  if (cancellationAccepted !== (result.cancellationOutcome === 'ACCEPTED')) {
-    throw new RunResponseContractError(context, 'cancellationAccepted contradicts cancellationOutcome')
-  }
-  const expectedStatuses: Partial<Record<TaskCancellationOutcome, AsyncTaskStatus>> = {
-    ACCEPTED: 'CANCELLED',
-    ALREADY_CANCELLED: 'CANCELLED',
-    ALREADY_COMPLETED: 'COMPLETED',
-    ALREADY_FAILED: 'FAILED'
-  }
-  const expectedStatus = expectedStatuses[result.cancellationOutcome as TaskCancellationOutcome]
-  if (expectedStatus && result.taskStatus !== expectedStatus) {
-    throw new RunResponseContractError(context, 'taskStatus contradicts cancellationOutcome')
-  }
-  if (executionMayStillBeStopping
-      && !['ACCEPTED', 'ALREADY_CANCELLED'].includes(result.cancellationOutcome)) {
-    throw new RunResponseContractError(context, 'executionMayStillBeStopping contradicts cancellationOutcome')
-  }
-  return result as TaskCancellationResult
 }
 
 const requireFrozenSpecificationName = (value: unknown, context: string): void => {

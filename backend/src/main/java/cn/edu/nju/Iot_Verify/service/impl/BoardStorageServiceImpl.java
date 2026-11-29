@@ -274,39 +274,10 @@ public class BoardStorageServiceImpl implements BoardStorageService {
                 throw new BadRequestException("At least one device is required");
             }
 
-            List<DeviceNodeDto> current = new ArrayList<>(getNodesInternal(userId));
+            List<DeviceNodeDto> current = getNodesInternal(userId);
             requireAdditionalCapacity(
                     "devices", current.size(), nodes.size(), RequestLimits.MAX_DEVICES);
-            List<BoardEnvironmentVariableDto> previousEnvironment = getEnvironmentVariablesInternal(userId);
-            List<DeviceNodeDto> next = new ArrayList<>(current);
-            next.addAll(nodes);
-            List<DeviceNodeDto> canonicalNodes = canonicalizeNodes(userId, next);
-            List<RuleDto> currentRules = getRulesInternal(userId);
-            List<SpecificationDto> currentSpecs = getSpecsInternal(userId);
-            validateBoardReferences(userId, canonicalNodes, currentRules, currentSpecs);
-
-            List<DeviceNodeDto> savedNodes = saveNodesInternal(userId, canonicalNodes);
-            List<BoardEnvironmentVariableDto> savedEnvironment = environmentVariablePatches != null
-                    && !environmentVariablePatches.isEmpty()
-                    ? patchEnvironmentVariablesInternal(userId, savedNodes, environmentVariablePatches)
-                    : getEnvironmentVariablesInternal(userId);
-            requireTotalCapacity("environment variables", savedEnvironment.size(),
-                    RequestLimits.MAX_ENVIRONMENT_VARIABLES);
-            List<String> createdIds = nodes.stream()
-                    .map(DeviceNodeDto::getId)
-                    .filter(Objects::nonNull)
-                    .distinct()
-                    .toList();
-            List<DeviceNodeDto> created = savedNodes.stream()
-                    .filter(node -> createdIds.contains(node.getId()))
-                    .toList();
-            if (created.size() != createdIds.size()) {
-                throw new InternalServerException(
-                        "Device creation did not return every persisted device in the batch");
-            }
-
-            return recordDeviceCreation(
-                    userId, createdIds, created, savedNodes, previousEnvironment, savedEnvironment, currentSpecs);
+            return persistDeviceCreation(userId, current, nodes, environmentVariablePatches);
         });
     }
 
@@ -1047,25 +1018,45 @@ public class BoardStorageServiceImpl implements BoardStorageService {
             java.util.function.Function<List<DeviceNodeDto>, DeviceNodeDto> nodeFactory) {
         Objects.requireNonNull(nodeFactory, "node factory must not be null");
         return withBoardWriteTransaction(userId, () -> {
-            List<DeviceNodeDto> current = new ArrayList<>(getNodesInternal(userId));
+            List<DeviceNodeDto> current = getNodesInternal(userId);
             requireAdditionalCapacity("devices", current.size(), 1, RequestLimits.MAX_DEVICES);
-            List<BoardEnvironmentVariableDto> previousEnvironment = getEnvironmentVariablesInternal(userId);
             DeviceNodeDto createdDraft = Objects.requireNonNull(
-                    nodeFactory.apply(List.copyOf(current)), "node factory result must not be null");
-            List<DeviceNodeDto> nextNodes = new ArrayList<>(current);
-            nextNodes.add(createdDraft);
-            List<DeviceNodeDto> canonicalNodes = canonicalizeNodes(userId, nextNodes);
-            List<RuleDto> currentRules = getRulesInternal(userId);
-            List<SpecificationDto> currentSpecs = getSpecsInternal(userId);
-            validateBoardReferences(userId, canonicalNodes, currentRules, currentSpecs);
-            List<DeviceNodeDto> savedNodes = saveNodesInternal(userId, canonicalNodes);
-            List<BoardEnvironmentVariableDto> savedEnvironment = getEnvironmentVariablesInternal(userId);
-            requireTotalCapacity("environment variables", savedEnvironment.size(),
-                    RequestLimits.MAX_ENVIRONMENT_VARIABLES);
-            DeviceNodeDto created = requireNode(savedNodes, createdDraft.getId());
-            return recordDeviceCreation(userId, List.of(created.getId()), List.of(created),
-                    savedNodes, previousEnvironment, savedEnvironment, currentSpecs);
+                    nodeFactory.apply(current), "node factory result must not be null");
+            return persistDeviceCreation(userId, current, List.of(createdDraft), List.of());
         });
+    }
+
+    private DeviceMutationResultDto persistDeviceCreation(
+            Long userId,
+            List<DeviceNodeDto> current,
+            List<DeviceNodeDto> drafts,
+            List<BoardEnvironmentVariableDto> environmentVariablePatches) {
+        List<BoardEnvironmentVariableDto> previousEnvironment = getEnvironmentVariablesInternal(userId);
+        List<DeviceNodeDto> next = new ArrayList<>(current);
+        next.addAll(drafts);
+        Map<String, DeviceManifest> templates = loadTemplateManifestMap(userId);
+        List<DeviceNodeDto> canonicalNodes = canonicalizeNodes(next, templates);
+        List<RuleDto> currentRules = getRulesInternal(userId);
+        List<SpecificationDto> currentSpecs = getSpecsInternal(userId);
+        validateBoardReferences(userId, canonicalNodes, currentRules, currentSpecs, templates);
+
+        List<DeviceNodeDto> savedNodes = saveNodesInternal(userId, canonicalNodes);
+        List<BoardEnvironmentVariableDto> savedEnvironment = environmentVariablePatches != null
+                && !environmentVariablePatches.isEmpty()
+                ? patchEnvironmentVariablesInternal(userId, savedNodes, environmentVariablePatches)
+                : getEnvironmentVariablesInternal(userId);
+        requireTotalCapacity("environment variables", savedEnvironment.size(), RequestLimits.MAX_ENVIRONMENT_VARIABLES);
+
+        Set<String> createdIds = drafts.stream().map(DeviceNodeDto::getId)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        List<DeviceNodeDto> created = savedNodes.stream()
+                .filter(node -> createdIds.contains(node.getId()))
+                .toList();
+        if (created.size() != createdIds.size()) {
+            throw new InternalServerException("Device creation did not return every persisted device");
+        }
+        return recordDeviceCreation(userId, List.copyOf(createdIds), created,
+                savedNodes, previousEnvironment, savedEnvironment, currentSpecs);
     }
 
     private DeviceMutationResultDto recordDeviceCreation(
@@ -5113,35 +5104,21 @@ public class BoardStorageServiceImpl implements BoardStorageService {
     }
 
     @Override
-    @Transactional
+    @Transactional(readOnly = true)
     public BoardLayoutDto getLayout(Long userId) {
-        requireActiveUserForWrite(userId);
-        BoardLayoutPo po = layoutRepo.findByUserId(userId).orElseGet(() -> {
-            BoardLayoutPo created = BoardLayoutPo.builder()
-                    .userId(userId)
-                    .canvasPanX(0.0).canvasPanY(0.0).canvasZoom(1.0)
-                    .controlPanelCollapsed(false).controlPanelWidth(320.0)
-                    .controlPanelActiveSection("templates")
-                    .inspectorPanelCollapsed(false).inspectorPanelWidth(320.0)
-                    .inspectorPanelActiveSection("devices")
-                    .build();
-            return layoutRepo.save(Objects.requireNonNull(created, "layout to save must not be null"));
-        });
-
-        return boardLayoutMapper.toDto(po);
+        if (userId == null || !userRepository.existsById(userId)) {
+            throw UnauthorizedException.invalidToken();
+        }
+        return boardLayoutMapper.toDto(layoutRepo.findByUserId(userId).orElseGet(BoardLayoutPo::new));
     }
 
     @Transactional
     @Override
     public BoardLayoutDto saveLayout(Long userId, BoardLayoutDto layout) {
         requireActiveUserForWrite(userId);
-        BoardLayoutPo existing = layoutRepo.findByUserId(userId).orElse(null);
-        Long id = existing != null ? existing.getId() : null;
-
+        Long id = layoutRepo.findByUserId(userId).map(BoardLayoutPo::getId).orElse(null);
         BoardLayoutPo po = boardLayoutMapper.toEntity(layout, id, userId);
-        layoutRepo.save(Objects.requireNonNull(po, "layout to save must not be null"));
-
-        return getLayout(userId);
+        return boardLayoutMapper.toDto(layoutRepo.save(Objects.requireNonNull(po, "layout to save must not be null")));
     }
 
     @Override

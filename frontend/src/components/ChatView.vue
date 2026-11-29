@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch, computed } from 'vue';
+import { defineAsyncComponent, h, nextTick, onMounted, onUnmounted, ref, watch, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   AudioOutlined,
@@ -29,17 +29,19 @@ import type {
 } from '@/types/chat';
 import {
   ChatStreamError,
+  getPendingConfirmation,
+  getSessionHistory,
+  hasCompletedToolEvidence,
+  sendStreamChat
+} from '@/api/chat';
+import {
   createSession,
   deleteSession,
   getSessionActivity,
-  getPendingConfirmation,
-  getSessionHistory,
   getSessionList,
-  hasCompletedToolEvidence,
   markSessionTerminalSeen,
-  requestSessionStop,
-  sendStreamChat
-} from '@/api/chat';
+  requestSessionStop
+} from '@/api/chatSessions';
 import { useChatStore } from '@/stores/chat';
 import { useAuth } from '@/stores/auth';
 import { errorDetails, localizedTextOrFallback, type ApiErrorDetails } from '@/utils/userMessage';
@@ -83,7 +85,12 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
-const ChatMarkdown = defineAsyncComponent(() => import('@/components/ChatMarkdown.vue'));
+const PlainChatMarkdown = ({ source }: { source: string }) => h('div', { class: 'chat-markdown-plain' }, source);
+const ChatMarkdown = defineAsyncComponent({
+  loader: () => import('@/components/ChatMarkdown.vue').then(module => module.default, () => PlainChatMarkdown),
+  loadingComponent: PlainChatMarkdown,
+  delay: 0
+});
 
 // 使用全局状态
 const chatStore = useChatStore();
@@ -3734,6 +3741,10 @@ const scrollToBottom = (force = false) => {
   max-width: 100%;
   background: var(--chat-ai-bg);
   overflow-wrap: anywhere;
+}
+
+.vue-markdown-wrapper :deep(.chat-markdown-plain) {
+  white-space: pre-wrap;
 }
 
 .assistant-pending-body {

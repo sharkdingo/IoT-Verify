@@ -1,9 +1,6 @@
 package cn.edu.nju.Iot_Verify.service.recommendation;
 
 import cn.edu.nju.Iot_Verify.component.ai.PromptCompletionService;
-import cn.edu.nju.Iot_Verify.component.aitool.RecommendationAdjustmentItem;
-import cn.edu.nju.Iot_Verify.component.aitool.RecommendationCapabilityView;
-import cn.edu.nju.Iot_Verify.component.aitool.RecommendationFilterItem;
 import cn.edu.nju.Iot_Verify.dto.board.BoardEnvironmentVariableDto;
 import cn.edu.nju.Iot_Verify.component.template.DeviceManifestModes;
 import cn.edu.nju.Iot_Verify.dto.device.DeviceTemplateDto;

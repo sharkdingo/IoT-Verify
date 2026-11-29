@@ -14,6 +14,8 @@ import cn.edu.nju.Iot_Verify.dto.spec.SpecificationDto;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
 import java.nio.file.Path;
@@ -191,13 +193,13 @@ class ForwardVerifyAcceptanceTest {
         verify(nusmvExecutor, never()).execute(any(File.class));
     }
 
-    @Test
-    void aVerdictWhoseSpecificationIsOnlyGuessedByPositionIsInconclusive() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void anUnattributableVerdictLeavesTheCandidateInconclusive(boolean otherPassed) throws Exception {
         when(nusmvExecutor.executeRepairSearch(eq(candidateModel), anyLong())).thenReturn(NusmvResult.success("",
                 List.of(new SpecCheckResult("AG t", true, null),
-                        new SpecCheckResult("AG o", false, null),
+                        new SpecCheckResult("AG o", otherPassed, null),
                         new SpecCheckResult("AG changed_echo", true, null))));
-        givenVerdicts(baselineModel, false, false, true);
 
         assertEquals(Verification.inconclusive(), judge(NAME));
         verify(nusmvExecutor, never()).executeRepairSearch(eq(baselineModel), anyLong());

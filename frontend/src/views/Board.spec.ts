@@ -9,7 +9,6 @@ import {
   focusCollapsedNarrowPanelToggle,
   formalRunReadinessIssue,
   handleRecommendationApplySceneChange,
-  hasFrozenBundledTokenSource,
   invalidateFuzzingResultRequests,
   isPersistedHistoryDataInvalid,
   persistedHistoryInvalidRecordId,
@@ -41,6 +40,7 @@ import {
   requestIdAfterTerminalSettlement
 } from '@/utils/recommendationRequestRecovery'
 import { sceneTemplatesCoveredByCatalog } from '@/utils/sceneTemplateCoverage'
+import { hasFrozenBundledTokenSource } from './board/useBoardReplay'
 
 describe('Board formal-run readiness', () => {
   const ready = {

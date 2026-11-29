@@ -191,6 +191,9 @@ already trusts:
 | :--- | :--- |
 | `component/nusmv/`, `component/fuzz/` | a wrong model produces confident false verdicts |
 | `device-template-schema.json`, `deviceTemplate/` | the authoring contract and bundled semantics |
+| Board and verification admission checks, rule/specification semantic signatures | which models can be saved or checked, and which record changes count as conflicts |
+| `service/board/` and template impact checks | board candidate validation, atomic undo history, and confirmation before replacing or deleting template semantics |
+| `AbstractAsyncTaskService`, `LocalTaskExecution`, `TaskLeaseMaintenance`, `TaskLeaseRenewal` | shared start, cancellation and recovery across background run types |
 | `security/`, `filter/`, `*Auth*`, `*Jwt*`, `*RateLimit*` | authentication, authorization, rate limiting |
 | `db/`, `po/`, `repository/` | migrations and persistence mapping |
 | `dto/`, `controller/` | cross-layer REST contracts |

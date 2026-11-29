@@ -1,7 +1,5 @@
-package cn.edu.nju.Iot_Verify.component.aitool.scenario;
+package cn.edu.nju.Iot_Verify.component.ai.state;
 
-import cn.edu.nju.Iot_Verify.component.ai.state.AiSessionStateStore;
-import cn.edu.nju.Iot_Verify.component.ai.state.InMemoryAiSessionStateStore;
 import cn.edu.nju.Iot_Verify.dto.board.BoardReplacementPreviewDto;
 import cn.edu.nju.Iot_Verify.exception.ConflictException;
 import com.fasterxml.jackson.databind.JsonNode;

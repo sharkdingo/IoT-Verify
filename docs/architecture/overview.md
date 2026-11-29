@@ -3,7 +3,7 @@
 System topology, the front/back boundary, and the backend package layout. Deep dives
 link out to the focused architecture documents.
 
-Verified against code on 2026-11-26. Source: `backend/src/main/java/cn/edu/nju/Iot_Verify/`,
+Verified against code on 2026-11-29. Source: `backend/src/main/java/cn/edu/nju/Iot_Verify/`,
 `frontend/src/`.
 
 ---
@@ -52,6 +52,7 @@ Base package `cn.edu.nju.Iot_Verify`:
 ```
 controller/          REST controllers (Result<T> wrapper)
 service/ , service/impl/   business logic
+  board/             Board edit history and shared semantic validation
   recommendation/    typed recommendation and rule-check implementations shared by REST and chat
 component/
   nusmv/
@@ -85,7 +86,17 @@ Key service implementations: `AuthServiceImpl`, `BoardStorageServiceImpl`,
 `NodeServiceImpl`, `DeviceTemplateServiceImpl`, plus `RedisTokenBlacklistService` and
 the `AbstractAsyncTaskService` base for verification, simulation, and counterexample-search tasks.
 
-`BoardStorageServiceImpl` retains the account lock, transaction, confirmation-token check, and
+Recommendation and rule-check tools adapt tool arguments and responses to the application services
+used by REST. Those services own candidate validation and recommendation projections, and reuse
+`BoardSemanticValidator` for template-aware conditions. The assistant's scenario draft uses the
+existing AI session-state boundary. Persisted chat history and tool dispatch share their result
+contract through `component.ai.model`.
+
+`BoardStorageServiceImpl` applies the same device creation transaction to submitted canvas
+devices and assistant drafts. The assistant chooses the device ID and label under the account
+lock. Both paths normalize and validate against the same template snapshot, reconcile the
+environment pool, and record one undo entry for the request.
+The service also retains the account lock, transaction, confirmation-token check, and
 journal update for template writes. `BoardTemplateImpact` derives blockers and confirmation
 evidence from the captured inputs without repository access. `TaskLeaseMaintenance` owns the
 shared renewal and recovery sequence. `LocalTaskExecution` owns the queued/running transition
@@ -114,9 +125,29 @@ as `/?mode=login` and `/?mode=register`. Standalone `Login`, `Register`, and
 `TemplateCreate` routes/views are intentionally absent in the current development
 surface.
 
+The startup document shows a loading status while the selected message catalogue and the
+route chosen by the authentication guard load in parallel. The startup document offers a reload
+if the entry script fails, and the route error boundary handles a failed route download.
+A language switch keeps the current interface available and commits
+the new locale and preference after its catalogue is ready. The initial application imports
+assistant session controls independently of chat history and stream parsing. The shared HTTP
+transport validates task cancellation receipts without importing verification or replay payload
+decoders. The rule editor loads when its creation section first opens and retains its draft when
+the panel or tab is hidden.
+
+`views/board/useBoardTaskInbox.ts` owns summary rows, freshness, read feedback, and polling.
+`views/board/useBoardReplay.ts` owns the frozen scene, playback cursor, viewport, and evidence.
+The Board view has its own production chunk and coordinates URL changes, surface selection, and
+focus. Simulation and verification forms, result evidence, recommendations, and specification
+authoring load when their respective surfaces open, with feedback inside each waiting surface.
+The repair dialog retains its opener for focus restoration and can be dismissed during its
+first load. Scene and mutation receipt decoders load when their operation needs them. Scene file
+preparation reports a download failure independently of file validation.
+
 Canvas presentation reuses reactive template-alias indexes; the first matching template retains
-precedence. Bundled-icon fallback lookup is indexed once from the static asset inventory. Sparse
-playback builds current/previous device and variable indexes in one historical pass, preserving
+precedence. Bundled-icon fallback lookup is indexed once from the static asset inventory. The index
+contains URLs, so the browser requests SVG artwork when a view uses it. Sparse playback builds
+current/previous device and variable indexes in one historical pass, preserving
 first-match alias order and frozen reading objects. Pan and zoom reuse those indexes.
 `views/board/useBoardModelComparison.ts` owns the comparison request and its evidence lifetime
 for the displayed scene. It withdraws comparison evidence as soon as the model changes, then

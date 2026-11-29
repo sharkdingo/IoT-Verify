@@ -8,17 +8,17 @@ import cn.edu.nju.Iot_Verify.component.ai.LlmChatService;
 import cn.edu.nju.Iot_Verify.component.ai.LlmRequestControl;
 import cn.edu.nju.Iot_Verify.component.ai.LlmRequestControlHolder;
 import cn.edu.nju.Iot_Verify.component.ai.LlmMessageCodec;
+import cn.edu.nju.Iot_Verify.component.ai.model.AiToolResultContract;
 import cn.edu.nju.Iot_Verify.component.ai.model.LlmChatResponse;
 import cn.edu.nju.Iot_Verify.component.ai.model.LlmStreamInterruptedException;
 import cn.edu.nju.Iot_Verify.component.ai.model.ChatExecutionStatus;
 import cn.edu.nju.Iot_Verify.component.ai.model.LlmMessage;
 import cn.edu.nju.Iot_Verify.component.ai.model.LlmToolCall;
 import cn.edu.nju.Iot_Verify.component.ai.model.LlmToolSpec;
+import cn.edu.nju.Iot_Verify.component.ai.state.AiScenarioDraftStore;
 import cn.edu.nju.Iot_Verify.component.aitool.AiToolResponseHelper;
 import cn.edu.nju.Iot_Verify.component.aitool.AiToolManager;
-import cn.edu.nju.Iot_Verify.component.aitool.AiToolResultContract;
 import cn.edu.nju.Iot_Verify.component.aitool.AiDestructiveActionGuard;
-import cn.edu.nju.Iot_Verify.component.aitool.scenario.AiScenarioDraftStore;
 import cn.edu.nju.Iot_Verify.configure.ChatExecutionConfig;
 import cn.edu.nju.Iot_Verify.dto.chat.ChatMessageResponseDto;
 import cn.edu.nju.Iot_Verify.dto.chat.ChatHistoryPageDto;
@@ -3993,7 +3993,8 @@ public class ChatServiceImpl implements ChatService, ChatExecutionControl {
             return false;
         }
         ChatMessagePo current = messages.get(index);
-        if (current == null || !"assistant".equalsIgnoreCase(current.getRole())) {
+        if (current == null || current.getExecutionStatus() != null
+                || !"assistant".equalsIgnoreCase(current.getRole())) {
             return false;
         }
         if (!"Calling tool...".equalsIgnoreCase(safeString(current.getContent()).trim())) {

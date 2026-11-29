@@ -174,34 +174,22 @@ public final class FixStrategyUtils {
                 return Verification.inconclusive();
             }
 
-            List<SpecCheckResult> specResults = result.getSpecResults();
-            int expectedSpecCount = ctx.getSpecs() != null ? ctx.getSpecs().size() : 0;
-            int expectedResultCount = expectedSpecCount + (genResult.emittedSpecs() == null ? 0 :
-                    (int) genResult.emittedSpecs().stream().filter(spec -> spec.antecedentExpression() != null).count());
-            boolean resultCountComplete = specResults != null
-                    && !specResults.isEmpty()
-                    && (expectedSpecCount == 0 || specResults.size() == expectedResultCount);
-            boolean emittedCountComplete = genResult.emittedSpecs() == null
-                    || genResult.emittedSpecs().isEmpty()
-                    || expectedSpecCount == 0
-                    || genResult.emittedSpecs().size() == expectedSpecCount;
-            if (!resultCountComplete || !emittedCountComplete) {
+            AttributedResults attributed = resultsBySpecId(
+                    result.getSpecResults(), genResult.emittedSpecs(), ctx.getSpecs());
+            if (attributed == null) {
                 recordSolverFailure(ctx, strategyName,
                         "NuSMV forward verification did not return one reliable result for every specification.");
-                log.warn("Forward verification could not judge a candidate, incomplete result set: expected={}, emitted={}, parsed={}",
-                        expectedSpecCount,
-                        genResult.emittedSpecs() != null ? genResult.emittedSpecs().size() : 0,
-                        specResults != null ? specResults.size() : 0);
+                log.warn("Forward verification could not attribute a complete set of verdicts");
                 return Verification.inconclusive();
             }
 
-            boolean hasResponses = ctx.getSpecs() != null && ctx.getSpecs().stream()
+            boolean hasResponses = ctx.getSpecs().stream()
                     .anyMatch(spec -> AntecedentReachability.appliesTo(spec.getTemplateId()));
-            if (!hasResponses && specResults.stream().allMatch(SpecCheckResult::isPassed)) {
+            if (!hasResponses && attributed.properties().values().stream().allMatch(SpecCheckResult::isPassed)) {
                 log.info("Forward verification result: all specifications pass");
                 return Verification.accepted(List.of());
             }
-            return judgeFailingCandidate(smvGenerator, nusmvExecutor, ctx, specResults, genResult.emittedSpecs());
+            return judgeCandidateAgainstTargetAndBaseline(smvGenerator, nusmvExecutor, ctx, attributed);
         } catch (Exception e) {
             log.warn("Forward verification failed: {}", e.getMessage(), e);
             if (smvFile == null) {
@@ -234,14 +222,13 @@ public final class FixStrategyUtils {
      * target cannot be identified, or the original rules' verdict could not be obtained, the rule cannot
      * be evaluated and the candidate is inconclusive, never accepted.
      */
-    private static Verification judgeFailingCandidate(
+    private static Verification judgeCandidateAgainstTargetAndBaseline(
             SmvGenerator smvGenerator, NusmvExecutor nusmvExecutor, FixContext ctx,
-            List<SpecCheckResult> specResults, List<SmvGenerationContext.EmittedSpec> emittedSpecs)
+            AttributedResults attributed)
             throws InterruptedException {
-        AttributedResults attributed = resultsBySpecId(specResults, emittedSpecs, ctx.getSpecs());
-        Map<String, SpecCheckResult> results = attributed == null ? null : attributed.properties();
+        Map<String, SpecCheckResult> results = attributed.properties();
         String targetSpecId = targetSpecId(ctx);
-        SpecCheckResult target = results == null || targetSpecId == null ? null : results.get(targetSpecId);
+        SpecCheckResult target = results.get(targetSpecId);
         if (target == null) {
             log.info("Forward verification result: inconclusive, the target specification's verdict is not attributable");
             return Verification.inconclusive();
@@ -290,9 +277,10 @@ public final class FixStrategyUtils {
     private static AttributedResults resultsBySpecId(
             List<SpecCheckResult> specResults, List<SmvGenerationContext.EmittedSpec> emittedSpecs,
             List<SpecificationDto> expectedSpecs) {
-        if (emittedSpecs == null || expectedSpecs == null || emittedSpecs.size() != expectedSpecs.size()) return null;
+        if (specResults == null || specResults.isEmpty() || emittedSpecs == null || expectedSpecs == null
+                || emittedSpecs.size() != expectedSpecs.size()) return null;
         SpecResultAlignment.Alignment alignment = SpecResultAlignment.align(specResults, emittedSpecs);
-        if (alignment.backFilled() > 0 || alignment.expectedResultCount() != specResults.size()) return null;
+        if (!alignment.complete()) return null;
         Map<String, SpecCheckResult> results = new LinkedHashMap<>();
         Set<String> reachable = new LinkedHashSet<>();
         for (int i = 0; i < emittedSpecs.size(); i++) {

@@ -12,7 +12,7 @@ const TRANSLATION_CALL = /(?<![\w$])(?:\$t|t)\(\s*(['"])([^'"\r\n]+)\1/g
 // another name: `traceView.ts` calls `translate('app.unknownDevice')`, so that key was absent from
 // the bundle while the unit spec passed against its own stub dictionary. A dotted literal under a
 // real message namespace is a key claim regardless of what consumes it, so audit the literals.
-// The namespaces come from the bundle rather than a hand-kept list, so adding one to i18n.ts cannot
+// The namespaces come from the catalogue rather than a hand-kept list, so adding one cannot
 // leave a whole namespace unaudited.
 const messageNamespaces = (): string[] =>
   Object.keys((i18n.global.messages.value as Record<string, Record<string, unknown>>)['zh-CN'])
@@ -28,6 +28,12 @@ const sourceFiles = (directory: string): string[] => readdirSync(directory, { wi
     return SOURCE_EXTENSIONS.has(extname(entry.name)) ? [path] : []
   })
 
+const sourceRoot = join(process.cwd(), 'src')
+const catalogueFiles = new Set(sourceFiles(join(sourceRoot, 'assets', 'locales')))
+const applicationSources = () => sourceFiles(sourceRoot).filter(file =>
+  !catalogueFiles.has(file) && !file.includes('__tests__')
+  && !file.endsWith('.spec.ts') && !file.endsWith('.test.ts')
+)
 const LOCALES = ['zh-CN', 'en'] as const
 
 const messageEntries = (value: unknown, path: string[] = []): Array<[string, string]> =>
@@ -38,13 +44,10 @@ const messageEntries = (value: unknown, path: string[] = []): Array<[string, str
 
 /** Every key the pattern claims, with the locales it fails to resolve in. */
 const unresolvedKeys = (pattern: RegExp) => {
-  const sourceRoot = join(process.cwd(), 'src')
   const missing: string[] = []
   let scanned = 0
 
-  for (const file of sourceFiles(sourceRoot)) {
-    if (file.endsWith('i18n.ts') || file.includes('__tests__')
-        || file.endsWith('.spec.ts') || file.endsWith('.test.ts')) continue
+  for (const file of applicationSources()) {
     const content = readFileSync(file, 'utf8')
     for (const match of content.matchAll(pattern)) {
       const key = match[2]
@@ -76,16 +79,18 @@ describe('literal i18n calls', () => {
   })
 
   it('does not silently overwrite duplicate message definitions', () => {
-    const source = createSourceFile('i18n.ts', readFileSync(join(process.cwd(), 'src/assets/i18n.ts'), 'utf8'), ScriptTarget.Latest, true)
     const duplicates: string[] = []
-    const visit = (node: Node) => {
-      if (isObjectLiteralExpression(node)) {
-        const names = node.properties.filter(property => property.name).map(property => property.name!.getText(source))
-        duplicates.push(...names.filter((name, index) => names.indexOf(name) !== index))
+    for (const file of catalogueFiles) {
+      const source = createSourceFile(file, readFileSync(file, 'utf8'), ScriptTarget.Latest, true)
+      const visit = (node: Node) => {
+        if (isObjectLiteralExpression(node)) {
+          const names = node.properties.filter(property => property.name).map(property => property.name!.getText(source))
+          duplicates.push(...names.filter((name, index) => names.indexOf(name) !== index))
+        }
+        forEachChild(node, visit)
       }
-      forEachChild(node, visit)
+      visit(source)
     }
-    visit(source)
     expect(duplicates).toEqual([])
   })
   // Both patterns are kept because neither subsumes the other. KEY_LITERAL is anchored to namespaces
@@ -110,9 +115,7 @@ describe('literal i18n calls', () => {
   // Lookup tables store full keys so unrelated leaf strings cannot count as product usage.
   it('are all claimed by some source file', () => {
     // Tests and coincidentally matching leaf names cannot make an unused production message necessary.
-    const corpus = sourceFiles(join(process.cwd(), 'src'))
-      .filter(file => !file.endsWith('i18n.ts') && !file.includes('__tests__')
-        && !file.endsWith('.spec.ts') && !file.endsWith('.test.ts'))
+    const corpus = applicationSources()
       .map(file => readFileSync(file, 'utf8'))
       .join('\n')
 

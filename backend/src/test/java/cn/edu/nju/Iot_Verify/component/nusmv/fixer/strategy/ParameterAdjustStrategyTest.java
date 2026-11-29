@@ -185,7 +185,8 @@ class ParameterAdjustStrategyTest {
         File tempDir = Files.createTempDirectory("smv-test").toFile();
         File smvFile = new File(tempDir, "test.smv");
         smvFile.createNewFile();
-        return new SmvGenerator.GenerateResult(smvFile, Map.of());
+        return new SmvGenerator.GenerateResult(smvFile, Map.of(), List.of(), 0, 0,
+                List.of(new SmvGenerationContext.EmittedSpec(null, "s1", "CTLSPEC AG(safe)")));
     }
 
     private Map<String, DeviceSmvData> buildDeviceMap() {
@@ -274,13 +275,7 @@ class ParameterAdjustStrategyTest {
     }
 
     private static NusmvResult solverResult(boolean specPassed, String output) {
-        SpecCheckResult spec = mock(SpecCheckResult.class);
-        lenient().when(spec.isPassed()).thenReturn(specPassed);
-        NusmvResult result = mock(NusmvResult.class);
-        lenient().when(result.isSuccess()).thenReturn(true);
-        lenient().when(result.getSpecResults()).thenReturn(List.of(spec));
-        lenient().when(result.getOutput()).thenReturn(output);
-        return result;
+        return NusmvResult.success(output, List.of(new SpecCheckResult("AG safe", specPassed, null)));
     }
 
     /** A forward-verification verdict on the target "s1", attributable through its emitted CTLSPEC. */
@@ -312,7 +307,6 @@ class ParameterAdjustStrategyTest {
     @Test
     void tryFix_refine_singleThresholdNeverReverifiesTheCounterexampleBoard() throws Exception {
         RuleDto rule = singleTemperatureThresholdRule();
-        SpecificationDto spec = new SpecificationDto();
         ArgumentCaptor<ParameterizationConfig> configs = ArgumentCaptor.forClass(ParameterizationConfig.class);
         when(parameterizedModelCall(configs::capture))
                 .thenAnswer(invocation -> createGenResult());
@@ -325,9 +319,7 @@ class ParameterAdjustStrategyTest {
                 solverResult(true, ""));
         when(nusmvExecutor.executeRepairSearch(any(File.class), anyLong())).thenAnswer(sequence(executions));
 
-        FixStrategy.StrategyOutcome outcome = strategy.tryFix(ctx(
-                List.of(FaultRuleDto.builder().ruleIndex(0).build()), List.of(rule), List.of(spec),
-                buildDeviceMap()));
+        FixStrategy.StrategyOutcome outcome = strategy.tryFix(temperatureThresholdContext(rule).build());
 
         assertEquals(1, outcome.suggestions().size());
         assertEquals("25", outcome.suggestions().get(0).getParameterAdjustments().get(0).getNewValue());
@@ -766,11 +758,7 @@ class ParameterAdjustStrategyTest {
                 "  -> State: 1.1 <-\n    param_r0_c0 = 29\n");
 
         // Forward-verify results
-        SpecCheckResult allPass = mock(SpecCheckResult.class);
-        when(allPass.isPassed()).thenReturn(true);
-        NusmvResult verifyPass = mock(NusmvResult.class);
-        when(verifyPass.isSuccess()).thenReturn(true);
-        when(verifyPass.getSpecResults()).thenReturn(List.of(allPass));
+        NusmvResult verifyPass = targetVerdict(true);
 
         // execute() call sequence (a single threshold has no try-original step: with nothing else
         // moved, the original board is the one that produced the counterexample):
@@ -829,11 +817,7 @@ class ParameterAdjustStrategyTest {
         when(negatedResult.getOutput()).thenReturn(
                 "  -> State: 1.1 <-\n    param_r0_c0 = 25\n");
 
-        SpecCheckResult allPass = mock(SpecCheckResult.class);
-        when(allPass.isPassed()).thenReturn(true);
-        NusmvResult verifyResult = mock(NusmvResult.class);
-        when(verifyResult.isSuccess()).thenReturn(true);
-        when(verifyResult.getSpecResults()).thenReturn(List.of(allPass));
+        NusmvResult verifyResult = targetVerdict(true);
 
         when(nusmvExecutor.executeRepairSearch(any(File.class), anyLong()))
                 .thenReturn(negatedResult)
@@ -861,11 +845,7 @@ class ParameterAdjustStrategyTest {
         when(negatedResult.getOutput()).thenReturn(
                 "  -> State: 1.1 <-\n    param_r0_c0 = 25\n");
 
-        SpecCheckResult allPass = mock(SpecCheckResult.class);
-        when(allPass.isPassed()).thenReturn(true);
-        NusmvResult verifyPass = mock(NusmvResult.class);
-        when(verifyPass.isSuccess()).thenReturn(true);
-        when(verifyPass.getSpecResults()).thenReturn(List.of(allPass));
+        NusmvResult verifyPass = targetVerdict(true);
 
         // UNSAT result for refinement (¬ρ universally true in distance range)
         SpecCheckResult unsatPass = mock(SpecCheckResult.class);
@@ -904,11 +884,7 @@ class ParameterAdjustStrategyTest {
         when(negatedResult.getOutput()).thenReturn(
                 "  -> State: 1.1 <-\n    param_r0_c0 = 25\n");
 
-        SpecCheckResult allPass = mock(SpecCheckResult.class);
-        when(allPass.isPassed()).thenReturn(true);
-        NusmvResult verifyPass = mock(NusmvResult.class);
-        when(verifyPass.isSuccess()).thenReturn(true);
-        when(verifyPass.getSpecResults()).thenReturn(List.of(allPass));
+        NusmvResult verifyPass = targetVerdict(true);
 
         NusmvResult errorResult = mock(NusmvResult.class);
         when(errorResult.isSuccess()).thenReturn(false);
@@ -984,11 +960,7 @@ class ParameterAdjustStrategyTest {
         when(unsatResult.isSuccess()).thenReturn(true);
         when(unsatResult.getSpecResults()).thenReturn(List.of(unsatPass));
 
-        SpecCheckResult allPass = mock(SpecCheckResult.class);
-        when(allPass.isPassed()).thenReturn(true);
-        NusmvResult verifyPass = mock(NusmvResult.class);
-        when(verifyPass.isSuccess()).thenReturn(true);
-        when(verifyPass.getSpecResults()).thenReturn(List.of(allPass));
+        NusmvResult verifyPass = targetVerdict(true);
 
         // 1. negatedResult      → discovery (param=25, original=30, distance=5)
         // 2. verifyPass         → initial forward-verify
@@ -1029,17 +1001,8 @@ class ParameterAdjustStrategyTest {
         when(negatedResult28.getOutput()).thenReturn(
                 "  -> State: 1.1 <-\n    param_r0_c0 = 28\n");
 
-        SpecCheckResult allPass = mock(SpecCheckResult.class);
-        when(allPass.isPassed()).thenReturn(true);
-        NusmvResult verifyPass = mock(NusmvResult.class);
-        when(verifyPass.isSuccess()).thenReturn(true);
-        when(verifyPass.getSpecResults()).thenReturn(List.of(allPass));
-
-        SpecCheckResult specFail = mock(SpecCheckResult.class);
-        when(specFail.isPassed()).thenReturn(false);
-        NusmvResult verifyFail = mock(NusmvResult.class);
-        when(verifyFail.isSuccess()).thenReturn(true);
-        when(verifyFail.getSpecResults()).thenReturn(List.of(specFail));
+        NusmvResult verifyPass = targetVerdict(true);
+        NusmvResult verifyFail = targetVerdict(false);
 
         SpecCheckResult unsatPass = mock(SpecCheckResult.class);
         when(unsatPass.isPassed()).thenReturn(true);
@@ -1226,11 +1189,7 @@ class ParameterAdjustStrategyTest {
         when(verificationModelCall())
                 .thenReturn(verifyGenResult);
 
-        SpecCheckResult allPass = mock(SpecCheckResult.class);
-        when(allPass.isPassed()).thenReturn(true);
-        NusmvResult verifyResult = mock(NusmvResult.class);
-        when(verifyResult.isSuccess()).thenReturn(true);
-        when(verifyResult.getSpecResults()).thenReturn(List.of(allPass));
+        NusmvResult verifyResult = targetVerdict(true);
 
         when(nusmvExecutor.executeRepairSearch(any(File.class), anyLong()))
                 .thenReturn(negatedResult)

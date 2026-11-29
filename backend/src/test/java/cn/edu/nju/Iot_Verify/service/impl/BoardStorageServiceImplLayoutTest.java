@@ -2,14 +2,12 @@ package cn.edu.nju.Iot_Verify.service.impl;
 
 import cn.edu.nju.Iot_Verify.dto.board.BoardLayoutDto;
 import cn.edu.nju.Iot_Verify.po.BoardLayoutPo;
-import cn.edu.nju.Iot_Verify.po.UserPo;
 import cn.edu.nju.Iot_Verify.repository.BoardLayoutRepository;
 import cn.edu.nju.Iot_Verify.repository.UserRepository;
 import cn.edu.nju.Iot_Verify.util.mapper.BoardLayoutMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -17,6 +15,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -37,17 +36,17 @@ class BoardStorageServiceImplLayoutTest {
     }
 
     @Test
-    void getLayout_createsDefaultInspectorSectionAsDevices() {
-        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(new UserPo()));
+    void getLayout_returnsDefaultsWithoutWritingOrTakingTheAccountWriteLock() {
+        when(userRepository.existsById(7L)).thenReturn(true);
         when(layoutRepo.findByUserId(7L)).thenReturn(Optional.empty());
-        when(layoutRepo.save(any(BoardLayoutPo.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         BoardLayoutDto dto = service.getLayout(7L);
 
-        ArgumentCaptor<BoardLayoutPo> saved = ArgumentCaptor.forClass(BoardLayoutPo.class);
-        verify(layoutRepo).save(saved.capture());
-
-        assertEquals("devices", saved.getValue().getInspectorPanelActiveSection());
+        assertEquals(0.0, dto.getCanvasPan().getX());
+        assertEquals(1.0, dto.getCanvasZoom());
+        assertEquals("templates", dto.getPanels().getControl().getActiveSection());
         assertEquals("devices", dto.getPanels().getInspector().getActiveSection());
+        verify(layoutRepo, never()).save(any(BoardLayoutPo.class));
+        verify(userRepository, never()).findByIdForUpdate(7L);
     }
 }

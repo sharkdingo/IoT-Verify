@@ -38,6 +38,7 @@ const props = defineProps<{
   traceId: number
   violatedSpecId?: string
   violatedSpecName?: string
+  getOpener?: () => HTMLElement | null
   applyOnBoard: (traceId: number, write: () => Promise<FixApplyResult | null>) => Promise<FixBoardApplyOutcome>
 }>()
 
@@ -1319,7 +1320,8 @@ const isDialogOpen = computed(() => props.visible)
 const { setDialogRef, handleModalKeydown } = useModalAccessibility(isDialogOpen, closeDialog,
   opener => document.querySelector<HTMLElement>('[data-testid="verification-result-dialog"] [role="dialog"]')
     ?? document.querySelector<HTMLElement>(opener?.closest('[data-testid="trace-history-panel"]')
-      ? '[data-testid="open-history-panel"]' : '[data-testid="open-verification-panel"]'))
+      ? '[data-testid="open-history-panel"]' : '[data-testid="open-verification-panel"]'),
+  { getOpener: props.getOpener })
 </script>
 
 <template>

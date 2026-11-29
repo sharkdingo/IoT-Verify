@@ -1,6 +1,7 @@
 package cn.edu.nju.Iot_Verify.component.aitool.scenario;
 
 import cn.edu.nju.Iot_Verify.component.ai.PromptCompletionService;
+import cn.edu.nju.Iot_Verify.component.ai.state.AiScenarioDraftStore;
 import cn.edu.nju.Iot_Verify.configure.ChatExecutionConfig;
 import cn.edu.nju.Iot_Verify.dto.device.DeviceTemplateDto;
 import cn.edu.nju.Iot_Verify.dto.device.DeviceNodeDto;
@@ -176,7 +177,7 @@ class RecommendScenarioToolTest {
                     JsonNode templates = objectMapper.readTree(prompt.substring(start, end));
                     assertEquals(2, templates.size(), "Only explicitly selected templates enter the model context");
                     assertEquals("Noise Sensor", templates.get(0).path("name").asText());
-                    assertEquals(objectMapper.valueToTree(cn.edu.nju.Iot_Verify.component.aitool.RecommendationCapabilityView
+                    assertEquals(objectMapper.valueToTree(cn.edu.nju.Iot_Verify.service.recommendation.RecommendationCapabilityView
                             .fromManifest(lightTemplate().getManifest())), templates.get(1).path("capabilities"));
                     return """
                             {"scenarioName":"Scoped","scene":{"devices":[

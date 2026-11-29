@@ -17,9 +17,9 @@ import {
   validateSimulationTaskSummaryList,
   validateSimulationResult,
   validateSimulationTrace,
-  validateSimulationTraceSummaryList,
-  validateTaskCancellationResult
+  validateSimulationTraceSummaryList
 } from '@/utils/runResponse'
+import { validateTaskCancellationResult } from '@/utils/taskCancellationResponse'
 
 const SERVER_BOUNDED_REQUEST = { timeout: 0 } as const
 

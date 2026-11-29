@@ -1,4 +1,4 @@
-package cn.edu.nju.Iot_Verify.component.aitool;
+package cn.edu.nju.Iot_Verify.service.board;
 
 import cn.edu.nju.Iot_Verify.component.nusmv.generator.SmvRelationUtils;
 import cn.edu.nju.Iot_Verify.component.template.DeviceManifestModes;
@@ -33,7 +33,7 @@ import static cn.edu.nju.Iot_Verify.component.template.ManifestConditionSemantic
 import static cn.edu.nju.Iot_Verify.component.template.ManifestConditionSemantics.hasSignalApi;
 
 /**
- * Template-aware validation shared by AI mutation tools.
+ * Template-aware validation for recommendations and assistant-authored Board edits.
  *
  * <p>The UI, AI tools, and NuSMV generator must agree that device nodes are
  * instances and templates define the legal states, modes, variables, APIs, and

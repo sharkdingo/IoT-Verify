@@ -1,5 +1,5 @@
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '@/assets/i18n'
 import type { SpecCondition } from '@/types/spec'
 import ControlCenter from '../ControlCenter.vue'
@@ -16,6 +16,7 @@ afterEach(() => { wrapper?.unmount(); document.body.innerHTML = '' })
 
 const mountEditor = async () => {
   wrapper = createEditor()
+  await vi.dynamicImportSettled()
   await wrapper.get('[data-testid="spec-template-select"]').setValue('3')
   await wrapper.get('[data-testid="spec-add-condition-a"]').trigger('click')
   return new DOMWrapper(document.querySelector('[data-testid="spec-condition-dialog"]')!)
@@ -30,6 +31,7 @@ const expectLabel = (id: string, key: string) => {
 describe('specification condition editor accessibility', () => {
   it('edits and removes the consequent without changing the antecedent', async () => {
     wrapper = createEditor()
+    await vi.dynamicImportSettled()
     const condition = (side: 'if' | 'then', value: string): SpecCondition => ({
       id: side, side, deviceId: 'ac', deviceLabel: 'AC', targetType: 'state', key: 'state', relation: '=', value
     })

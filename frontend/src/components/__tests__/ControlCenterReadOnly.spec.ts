@@ -133,6 +133,7 @@ describe('ControlCenter read-only mode', () => {
       props: { activeSection: 'specs' },
       global: { plugins: [i18n] }
     })
+    await vi.dynamicImportSettled()
 
     await wrapper.get('[data-testid="spec-name"]').setValue('Keep the light on')
 

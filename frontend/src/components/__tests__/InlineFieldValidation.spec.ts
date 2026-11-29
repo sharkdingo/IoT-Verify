@@ -75,6 +75,7 @@ describe('specification condition validation', () => {
       deviceTemplates: []
     })
 
+    await vi.dynamicImportSettled()
     const templateSelect = wrapper.get('[data-testid="spec-template-select"]')
     const option = templateSelect.findAll('option').find(o => Boolean(o.attributes('value')))
     expect(option).toBeDefined()

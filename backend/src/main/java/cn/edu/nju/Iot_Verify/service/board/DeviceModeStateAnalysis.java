@@ -1,4 +1,4 @@
-package cn.edu.nju.Iot_Verify.component.aitool;
+package cn.edu.nju.Iot_Verify.service.board;
 
 import cn.edu.nju.Iot_Verify.component.nusmv.generator.SmvRelationUtils;
 import cn.edu.nju.Iot_Verify.component.template.DeviceManifestModes;
@@ -20,7 +20,7 @@ import java.util.stream.Stream;
 import static cn.edu.nju.Iot_Verify.component.nusmv.generator.data.DeviceSmvDataFactory.cleanStateName;
 import static cn.edu.nju.Iot_Verify.component.nusmv.generator.data.DeviceSmvDataFactory.getStateForMode;
 
-/** Proves assistant condition groups impossible using the formal model's independent mode domains. */
+/** Tests whether Board condition groups can match under the formal model's independent mode domains. */
 final class DeviceModeStateAnalysis {
     private static final int MAX_STATE_TUPLES_TO_CHECK = 4096;
 

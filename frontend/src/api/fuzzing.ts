@@ -23,7 +23,8 @@ import {
   validateFuzzPaperDomainPreview,
   validateFuzzWorkloadPreview
 } from '@/utils/fuzzingResponse'
-import { validateHistoryDeletionReceipt, validateTaskCancellationResult } from '@/utils/runResponse'
+import { validateHistoryDeletionReceipt } from '@/utils/runResponse'
+import { validateTaskCancellationResult } from '@/utils/taskCancellationResponse'
 
 export default {
   previewPaperDomain: async (pathLength: number): Promise<FuzzPaperDomainPreview> =>

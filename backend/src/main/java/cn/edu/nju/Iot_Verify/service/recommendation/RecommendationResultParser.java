@@ -1,7 +1,5 @@
 package cn.edu.nju.Iot_Verify.service.recommendation;
 
-import cn.edu.nju.Iot_Verify.component.aitool.scenario.ScenarioObjectiveTargets;
-import cn.edu.nju.Iot_Verify.component.aitool.scenario.ScenarioVerificationReadiness;
 import cn.edu.nju.Iot_Verify.component.board.PortableSceneFormat;
 import cn.edu.nju.Iot_Verify.dto.recommendation.*;
 import cn.edu.nju.Iot_Verify.dto.rule.RuleSimilarityResultDto;
