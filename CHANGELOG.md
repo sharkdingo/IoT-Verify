@@ -19,9 +19,10 @@ history into a technical spec. The spec content itself now lives under
 
 #### Changed
 
+- Load the rule editor with Board so the first expansion can accept input without an editor download.
 - Prioritize the scene request when opening Board while layout and task reads remain concurrent.
-- Start loading the rule editor when its tab is selected. Load playback controls together after
-  accepting the trajectory so the controls do not compete with it for bandwidth.
+- Load playback controls together after accepting the trajectory so the controls do not compete
+  with it for bandwidth.
 - Keep an already-selected history tab in place without restarting requests. Reuse a pending model
   comparison when opening replay.
 

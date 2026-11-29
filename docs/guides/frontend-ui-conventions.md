@@ -509,7 +509,8 @@ ends up destroying work.
 Control Center creation tools share the panel's scroll region. Rule creation lives in
 its Rules tab as an inline `RuleBuilder`. All top-level creation, template-library and
 AI recommendation disclosures start closed; switching tabs preserves the user's choices.
-Selecting the Rules tab starts loading its editor, which mounts when its disclosure opens.
+Board loads the rule editor with its route. The editor mounts on first opening and preserves its
+draft when the panel or tab is hidden.
 Inspector Add/Edit actions explicitly open and focus the corresponding creation section.
 The rule editor provides
 trigger conditions, target action, optional

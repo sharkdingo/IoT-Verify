@@ -6,13 +6,6 @@ import { i18n } from '@/assets/i18n'
 import ControlCenter from '../ControlCenter.vue'
 import SystemInspector from '../SystemInspector.vue'
 
-const ruleEditorLoaded = vi.hoisted(() => vi.fn())
-
-vi.mock('@/components/RuleBuilder.vue', async importOriginal => {
-  ruleEditorLoaded()
-  return importOriginal<typeof import('../RuleBuilder.vue')>()
-})
-
 vi.mock('element-plus', async () => {
   const actual = await vi.importActual<typeof import('element-plus')>('element-plus')
   return {
@@ -50,7 +43,7 @@ describe('board side panel tab semantics', () => {
     } finally { control.unmount(); inspector.unmount() }
   })
 
-  it('loads rule creation on tab selection and preserves its draft across navigation and collapse', async () => {
+  it('opens the rule form on the first update and preserves its draft across navigation and collapse', async () => {
     const wrapper = mount(ControlCenter, {
       attachTo: document.body,
       props: { activeSection: 'rules', collapsed: false },
@@ -58,21 +51,11 @@ describe('board side panel tab semantics', () => {
     })
     try {
       const editorSelector = '[data-testid="control-section-rules"] [data-testid="rule-builder"]'
-      // The initial section can come from a saved layout. Only deliberate tab selection warms it.
-      expect(ruleEditorLoaded).not.toHaveBeenCalled()
-      await wrapper.setProps({ activeSection: 'devices' })
-      await wrapper.get('#control-tab-devices').trigger('keydown', { key: 'ArrowRight' })
-      expect(wrapper.emitted('update:active-section')?.at(-1)).toEqual(['rules'])
-      await wrapper.setProps({ activeSection: 'rules' })
-      await vi.dynamicImportSettled()
-      expect(ruleEditorLoaded).toHaveBeenCalledOnce()
-
       const creation = wrapper.get<HTMLDetailsElement>('[data-testid="rule-creation-card"]')
       expect(creation.element.open).toBe(false)
       expect(wrapper.find(editorSelector).exists()).toBe(false)
       creation.element.open = true
       await creation.trigger('toggle')
-      await vi.dynamicImportSettled()
       const editor = wrapper.get(editorSelector)
       expect(editor.isVisible()).toBe(true)
       expect(wrapper.find('[aria-modal="true"]').exists()).toBe(false)
@@ -80,6 +63,8 @@ describe('board side panel tab semantics', () => {
       await name.setValue('Evening automation')
       await wrapper.setProps({ activeSection: 'devices' })
       expect(editor.isVisible()).toBe(false)
+      await wrapper.get('#control-tab-devices').trigger('keydown', { key: 'ArrowRight' })
+      expect(wrapper.emitted('update:active-section')?.at(-1)).toEqual(['rules'])
       await wrapper.setProps({ activeSection: 'rules', collapsed: true })
       expect(editor.isVisible()).toBe(false)
       await wrapper.setProps({ collapsed: false })
